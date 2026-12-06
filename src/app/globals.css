@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg-canvas: #0A0A0C;
+  --bg-surface: #121217;
+  --text-primary: #FFFFFF;
+  --text-secondary: #C6A0D4;
+  --text-muted: #A1A1AA;
+  --border-subtle: rgba(198, 160, 212, 0.2);
+}
+
+[data-theme="light"] {
+  --bg-canvas: #FAF7FC;
+  --bg-surface: #FFFFFF;
+  --text-primary: #0A0A0C;
+  --text-secondary: #7E22CE;
+  --text-muted: #52525B;
+  --border-subtle: rgba(181, 93, 213, 0.25);
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+}

@@ -1,3 +1,33 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import RoleGuard from "@/components/layout/RoleGuard";
+import { useAuth } from "@/context/AuthContext";
+import { createOrganiserEvent } from "@/services/organiserService";
+import EventWizardForm from "@/components/organiser/EventWizardForm";
+
 export default function NewEventPage() {
-  return <p className="p-6 text-sm text-[var(--text-muted)]">Create and publish a new FCSIT event.</p>;
+  const router = useRouter();
+  const { user, profile } = useAuth();
+
+  const handleCreate = async (payload) => {
+    if (!user?.id) return;
+    await createOrganiserEvent(user.id, payload);
+    router.push("/organiser");
+  };
+
+  return (
+    <RoleGuard allowedRoles={["organiser", "admin"]}>
+      <main className="px-4 py-10">
+        <EventWizardForm
+          organiserName={
+            profile?.full_name || user?.user_metadata?.full_name || "Organiser"
+          }
+          organiserEmail={user?.email || ""}
+          submitLabel="Publish Event"
+          onSubmitEvent={handleCreate}
+        />
+      </main>
+    </RoleGuard>
+  );
 }

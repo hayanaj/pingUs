@@ -8,6 +8,7 @@ export const EVENT_CATEGORIES = [
   "Competition",
   "Club & Networking",
   "Sports & Recreation",
+  "Others",
 ];
 
 export function isTeamEvent(event) {

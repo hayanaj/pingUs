@@ -1,16 +1,18 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { getPublishedEvents, isTeamEvent } from "@/services/eventsService";
 import {
   createTeammatePost,
-  deleteTeammatePost,
   getTeammatePosts,
+  removeTeammatePost,
+  restoreSpotForPostOrThread,
 } from "@/services/teammatesService";
 import StudentVerifyModal from "@/components/ui/StudentVerifyModal";
+import TeammateChatDrawer from "@/components/teammates/TeammateChatDrawer";
 
 const safeTrim = (val) => (typeof val === "string" ? val.trim() : "");
 
@@ -22,6 +24,7 @@ function TeammatesBoardContent() {
   const [posts, setPosts] = useState([]);
   const [teamEvents, setTeamEvents] = useState([]);
   const [filterEventId, setFilterEventId] = useState(initialEventId);
+  const [searchQuery, setSearchQuery] = useState("");
 
   // New Post Form State
   const [selectedEventId, setSelectedEventId] = useState(initialEventId);
@@ -31,11 +34,19 @@ function TeammatesBoardContent() {
   const [contactInfo, setContactInfo] = useState("");
   const [description, setDescription] = useState("");
 
+  // Chat Drawer State
+  const [drawerPostId, setDrawerPostId] = useState(null);
+
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
   const [verifyModalOpen, setVerifyModalOpen] = useState(false);
+  const [verifyActionLabel, setVerifyActionLabel] = useState(
+    "post a teammate request"
+  );
+
+  const isGuest = !user || role === "guest";
 
   useEffect(() => {
     let active = true;
@@ -52,7 +63,16 @@ function TeammatesBoardContent() {
 
         if (!active) return;
 
-        const validTeamEvents = (published ?? []).filter(isTeamEvent);
+        const now = Date.now();
+        const validTeamEvents = (published ?? []).filter((ev) => {
+          if (!isTeamEvent(ev)) return false;
+          if (ev.enable_connect === false) return false;
+          if (ev.event_date && new Date(ev.event_date).getTime() <= now) {
+            return false;
+          }
+          return true;
+        });
+
         setTeamEvents(validTeamEvents);
         setPosts(allPosts ?? []);
 
@@ -84,10 +104,29 @@ function TeammatesBoardContent() {
     };
   }, [initialEventId]);
 
+  const selectedEvent = useMemo(
+    () => teamEvents.find((ev) => String(ev.id) === String(selectedEventId)) || null,
+    [teamEvents, selectedEventId]
+  );
+
+  const maxSpotsForSelectedEvent = useMemo(() => {
+    if (selectedEvent?.max_team_size) {
+      return Math.max(1, Number(selectedEvent.max_team_size) - 1);
+    }
+    return 10;
+  }, [selectedEvent]);
+
+  useEffect(() => {
+    if (spotsOpen > maxSpotsForSelectedEvent) {
+      setSpotsOpen(maxSpotsForSelectedEvent);
+    }
+  }, [maxSpotsForSelectedEvent, spotsOpen]);
+
   const handleCreatePost = async (e) => {
     e.preventDefault();
 
-    if (!user || role === "guest") {
+    if (isGuest) {
+      setVerifyActionLabel("post a teammate request");
       setVerifyModalOpen(true);
       return;
     }
@@ -106,6 +145,11 @@ function TeammatesBoardContent() {
       return;
     }
 
+    const boundedSpots = Math.min(
+      maxSpotsForSelectedEvent,
+      Math.max(1, Number(spotsOpen) || 1)
+    );
+
     setSubmitting(true);
     setErrorMsg("");
     setSuccessMsg("");
@@ -116,7 +160,7 @@ function TeammatesBoardContent() {
         userId: user.id,
         title: cleanTitle,
         skillsInput: skillsInput ?? "",
-        spotsOpen: Number(spotsOpen) || 1,
+        spotsOpen: boundedSpots,
         description: cleanDescription,
         contactInfo: cleanContact,
       });
@@ -135,18 +179,74 @@ function TeammatesBoardContent() {
     }
   };
 
-  const handleDeletePost = async (postId) => {
+  const handleRemovePost = async (postId) => {
     try {
-      await deleteTeammatePost(postId);
+      await removeTeammatePost(postId);
       setPosts((prev) => prev.filter((p) => p.id !== postId));
+      if (drawerPostId === postId) {
+        setDrawerPostId(null);
+      }
     } catch (err) {
-      setErrorMsg(err?.message || "Could not delete post.");
+      setErrorMsg(err?.message || "Could not remove post.");
     }
   };
 
-  const visiblePosts = filterEventId
-    ? posts.filter((p) => String(p.event_id) === String(filterEventId))
-    : posts;
+  const handleQuickRestoreSpot = async (post) => {
+    try {
+      const { post: updated } = await restoreSpotForPostOrThread({ post });
+      setPosts((prev) =>
+        prev.map((p) => (p.id === post.id ? { ...p, ...updated } : p))
+      );
+    } catch (err) {
+      setErrorMsg(err?.message || "Could not restore spot.");
+    }
+  };
+
+  const handleOpenPostDrawer = (post) => {
+    if (isGuest) {
+      setVerifyActionLabel("message a teammate request");
+      setVerifyModalOpen(true);
+      return;
+    }
+    setDrawerPostId(post.id);
+  };
+
+  // My posts (includes closed/0-spot posts so OP can still manage & restore)
+  const myPosts = useMemo(
+    () =>
+      user?.id
+        ? posts.filter(
+            (p) => p.user_id === user.id && p.status !== "removed"
+          )
+        : [],
+    [posts, user?.id]
+  );
+
+  // Active feed: hides spots_open == 0 or status == 'closed' from active search
+  const activeFeedPosts = useMemo(() => {
+    const q = safeTrim(searchQuery).toLowerCase();
+
+    return posts.filter((p) => {
+      if (p.status === "removed" || p.status === "closed") return false;
+      if ((Number(p.spots_open) || 0) <= 0) return false;
+      if (filterEventId && String(p.event_id) !== String(filterEventId)) {
+        return false;
+      }
+      if (!q) return true;
+
+      const inTitle = (p.title || "").toLowerCase().includes(q);
+      const inDesc = (p.description || "").toLowerCase().includes(q);
+      const inSkills = Array.isArray(p.skills_needed)
+        ? p.skills_needed.some((s) => (s || "").toLowerCase().includes(q))
+        : false;
+      return inTitle || inDesc || inSkills;
+    });
+  }, [posts, filterEventId, searchQuery]);
+
+  const activeDrawerPost = useMemo(
+    () => posts.find((p) => p.id === drawerPostId) || null,
+    [posts, drawerPostId]
+  );
 
   return (
     <div className="mx-auto max-w-5xl space-y-8">
@@ -157,7 +257,7 @@ function TeammatesBoardContent() {
         </span>
         <h1 className="mt-1 text-3xl font-bold">Teammate Finder</h1>
         <p className="mt-1 text-xs text-[var(--text-muted)]">
-          Find squad members for team-based FCSIT hackathons, competitions, and group challenges.
+          Find squad members for team-based FCSIT hackathons and competitions. Requests close at event start and are deleted 24 hours after the event ends.
         </p>
       </div>
 
@@ -165,10 +265,13 @@ function TeammatesBoardContent() {
       <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-bold">Post a Teammate Request</h2>
-          {(!user || role === "guest") && (
+          {isGuest && (
             <button
               type="button"
-              onClick={() => setVerifyModalOpen(true)}
+              onClick={() => {
+                setVerifyActionLabel("post a teammate request");
+                setVerifyModalOpen(true);
+              }}
               className="text-xs font-semibold text-[#E879F9] hover:underline"
             >
               Verify SiswaMail to post →
@@ -193,6 +296,7 @@ function TeammatesBoardContent() {
                   teamEvents.map((ev) => (
                     <option key={ev.id} value={ev.id}>
                       {ev.title}
+                      {ev.max_team_size ? ` (Max ${ev.max_team_size}/team)` : ""}
                     </option>
                   ))
                 )}
@@ -214,7 +318,7 @@ function TeammatesBoardContent() {
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-[1fr_1fr_130px]">
+          <div className="grid gap-4 sm:grid-cols-[1fr_1fr_140px]">
             <div>
               <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
                 Skills Needed (comma-separated)
@@ -230,27 +334,34 @@ function TeammatesBoardContent() {
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
-                Contact Info
+                Contact Info (Optional)
               </label>
               <input
                 type="text"
                 value={contactInfo ?? ""}
                 onChange={(e) => setContactInfo(e.target.value ?? "")}
-                placeholder={user?.email || "Telegram @handle / WhatsApp / Email"}
+                placeholder={user?.email || "Telegram @handle / WhatsApp"}
                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm focus:border-[#C6A0D4] focus:outline-none"
               />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
-                Spots Open
+                Spots Open (Max {maxSpotsForSelectedEvent})
               </label>
               <input
                 type="number"
                 min={1}
-                max={10}
+                max={maxSpotsForSelectedEvent}
                 value={spotsOpen}
-                onChange={(e) => setSpotsOpen(Number(e.target.value) || 1)}
+                onChange={(e) =>
+                  setSpotsOpen(
+                    Math.min(
+                      maxSpotsForSelectedEvent,
+                      Math.max(1, Number(e.target.value) || 1)
+                    )
+                  )
+                }
                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm focus:border-[#C6A0D4] focus:outline-none"
               />
             </div>
@@ -265,7 +376,7 @@ function TeammatesBoardContent() {
               required
               value={description ?? ""}
               onChange={(e) => setDescription(e.target.value ?? "")}
-              placeholder="Share your project idea, experience level, or how interested teammates can reach you..."
+              placeholder="Share your project idea, experience level, or what you're building..."
               className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-3 text-sm focus:border-[#C6A0D4] focus:outline-none"
             />
           </div>
@@ -291,25 +402,115 @@ function TeammatesBoardContent() {
         </form>
       </section>
 
-      {/* Filter & Open Requests Feed */}
+      {/* OP's Own Requests (stays visible even when spots_open === 0 / Closed) */}
+      {myPosts.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold">My Teammate Requests ({myPosts.length})</h2>
+          <div className="grid gap-4 md:grid-cols-2">
+            {myPosts.map((post) => {
+              const isClosed =
+                post.status === "closed" || (Number(post.spots_open) || 0) <= 0;
+              const maxSpots =
+                Number(post.initial_spots) || Math.max(Number(post.spots_open) || 1, 1);
+
+              return (
+                <article
+                  key={post.id}
+                  className="flex flex-col justify-between rounded-2xl border border-[#B55DD5]/40 bg-[var(--bg-surface)] p-5"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-[#C6A0D4]">
+                          {post.events?.title || "Team Event"}
+                        </p>
+                        <h3 className="mt-0.5 text-base font-bold">
+                          {post.title}
+                        </h3>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          isClosed
+                            ? "bg-zinc-500/20 text-zinc-300"
+                            : "bg-emerald-500/20 text-emerald-300"
+                        }`}
+                      >
+                        {isClosed
+                          ? "Closed (0 spots)"
+                          : `${post.spots_open}/${maxSpots} open`}
+                      </span>
+                    </div>
+                    {post.description && (
+                      <p className="mt-2 line-clamp-2 text-xs text-[var(--text-secondary)]">
+                        {post.description}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setDrawerPostId(post.id)}
+                      className="rounded-lg bg-[#B55DD5] px-3 py-1.5 font-semibold text-white hover:bg-[#C6A0D4] hover:text-[#0A0A0C]"
+                    >
+                      Open Chats &amp; Manage
+                    </button>
+
+                    <div className="flex items-center gap-3">
+                      {Number(post.spots_open) < maxSpots && (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickRestoreSpot(post)}
+                          className="font-semibold text-emerald-300 hover:underline"
+                        >
+                          + Restore Spot
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemovePost(post.id)}
+                        className="text-red-300 hover:underline"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Filter & Active Open Requests Feed */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-bold">
-            Open Squad Requests ({visiblePosts.length})
+            Open Squad Requests ({activeFeedPosts.length})
           </h2>
 
-          <select
-            value={filterEventId ?? ""}
-            onChange={(e) => setFilterEventId(e.target.value)}
-            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs focus:border-[#C6A0D4] focus:outline-none"
-          >
-            <option value="">All Team Events</option>
-            {teamEvents.map((ev) => (
-              <option key={ev.id} value={ev.id}>
-                {ev.title}
-              </option>
-            ))}
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search role or skill..."
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs focus:border-[#C6A0D4] focus:outline-none"
+            />
+
+            <select
+              value={filterEventId ?? ""}
+              onChange={(e) => setFilterEventId(e.target.value)}
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs focus:border-[#C6A0D4] focus:outline-none"
+            >
+              <option value="">All Team Events</option>
+              {teamEvents.map((ev) => (
+                <option key={ev.id} value={ev.id}>
+                  {ev.title}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {loading ? (
@@ -321,15 +522,15 @@ function TeammatesBoardContent() {
               />
             ))}
           </div>
-        ) : visiblePosts.length === 0 ? (
+        ) : activeFeedPosts.length === 0 ? (
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-10 text-center">
             <p className="text-sm text-[var(--text-muted)]">
-              No teammate requests found for this filter yet.
+              No open teammate requests found for this filter yet.
             </p>
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
-            {visiblePosts.map((post) => {
+            {activeFeedPosts.map((post) => {
               const isOwn = user?.id === post.user_id;
               const skills = Array.isArray(post.skills_needed)
                 ? post.skills_needed.filter(Boolean)
@@ -338,7 +539,8 @@ function TeammatesBoardContent() {
               return (
                 <article
                   key={post.id}
-                  className="flex flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6"
+                  onClick={() => handleOpenPostDrawer(post)}
+                  className="flex cursor-pointer flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 transition hover:border-[#C6A0D4]"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
@@ -346,6 +548,7 @@ function TeammatesBoardContent() {
                         {post.events && (
                           <Link
                             href={`/events/${post.event_id}`}
+                            onClick={(e) => e.stopPropagation()}
                             className="text-xs font-semibold text-[#C6A0D4] hover:underline"
                           >
                             {post.events.title}
@@ -388,18 +591,11 @@ function TeammatesBoardContent() {
                       <strong className="text-[var(--text-primary)]">
                         {post.profiles?.full_name || "FCSIT Student"}
                       </strong>
-                      {post.contact_info ? ` · Contact: ${post.contact_info}` : ""}
                     </span>
 
-                    {isOwn && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePost(post.id)}
-                        className="text-red-300 hover:underline"
-                      >
-                        Remove
-                      </button>
-                    )}
+                    <span className="font-semibold text-[#E879F9]">
+                      {isOwn ? "View Chats →" : isGuest ? "Verify to Chat →" : "Message Poster →"}
+                    </span>
                   </div>
                 </article>
               );
@@ -408,10 +604,23 @@ function TeammatesBoardContent() {
         )}
       </section>
 
+      <TeammateChatDrawer
+        isOpen={Boolean(activeDrawerPost)}
+        post={activeDrawerPost}
+        currentUser={user}
+        onClose={() => setDrawerPostId(null)}
+        onPostUpdated={(updatedPost) =>
+          setPosts((prev) =>
+            prev.map((p) => (p.id === updatedPost.id ? { ...p, ...updatedPost } : p))
+          )
+        }
+        onRemovePost={handleRemovePost}
+      />
+
       <StudentVerifyModal
         isOpen={verifyModalOpen}
         onClose={() => setVerifyModalOpen(false)}
-        actionLabel="post a teammate request"
+        actionLabel={verifyActionLabel}
       />
     </div>
   );

@@ -44,7 +44,7 @@ export default function LandingPage() {
           </span>
 
           <h1 className="mt-5 text-4xl font-extrabold tracking-tight sm:text-5xl">
-            Every FCSIT event, hackathon &amp; team—in{" "}
+            Every FCSIT event, hackathon &amp; team in{" "}
             <span className="bg-gradient-to-r from-[#C6A0D4] via-[#B55DD5] to-[#E879F9] bg-clip-text text-transparent">
               one ping.
             </span>

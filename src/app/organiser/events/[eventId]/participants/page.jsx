@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import RoleGuard from "@/components/layout/RoleGuard";
-import { getEventById } from "@/services/eventsService";
+import { getEventById, isTeamEvent } from "@/services/eventsService";
 import { getEventParticipants } from "@/services/organiserService";
 
 function EventParticipantsContent() {
@@ -47,17 +47,41 @@ function EventParticipantsContent() {
     };
   }, [eventId]);
 
-  const handleExportCsv = () => {
-    const header = ["Full Name", "Email", "Status", "Notes", "Registered At"];
-    const rows = participants.map((p) => [
-      `"${(p.profiles?.full_name || "Student").replace(/"/g, '""')}"`,
-      `"${(p.profiles?.email || "").replace(/"/g, '""')}"`,
-      `"${p.status}"`,
-      `"${(p.notes || "").replace(/"/g, '""')}"`,
-      `"${new Date(p.created_at).toISOString()}"`,
-    ]);
+  const teamEvent = isTeamEvent(event);
+  const roster = participants.flatMap((booking) => {
+    const team = booking.team_registrations;
+    const leader = {
+      id: booking.id,
+      team: team?.team_name,
+      name: booking.profiles?.full_name || "FCSIT Student",
+      email: booking.profiles?.email,
+      role: team ? "Leader" : "",
+      status: booking.status,
+      notes: booking.notes,
+      createdAt: booking.created_at,
+    };
+    return [leader, ...(team?.members ?? []).map((member) => ({
+      ...leader,
+      id: `${booking.id}:${member.email}`,
+      name: member.name,
+      email: member.email,
+      role: "Member",
+      notes: "",
+    }))];
+  });
 
-    const csv = [header.join(","), ...rows.map((r) => r.join(","))].join("\n");
+  const handleExportCsv = () => {
+    const header = ["Full Name", "Email", ...(teamEvent ? ["Team", "Role"] : []), "Status", "Notes", "Registered At"];
+    const rows = roster.map((person) => [
+      person.name, person.email, ...(teamEvent ? [person.team, person.role] : []),
+      person.status, person.notes, new Date(person.createdAt).toISOString(),
+    ]);
+    const escapeCell = (value) => {
+      const text = String(value ?? "");
+      const safe = /^[\s]*[=+@-]|^[\r\t]/.test(text) ? `'${text}` : text;
+      return `"${safe.replaceAll('"', '""')}"`;
+    };
+    const csv = [header, ...rows].map((row) => row.map(escapeCell).join(",")).join("\r\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -67,7 +91,7 @@ function EventParticipantsContent() {
     URL.revokeObjectURL(url);
   };
 
-  const activeCount = participants.filter((p) => p.status !== "cancelled").length;
+  const activeCount = roster.filter((person) => person.status !== "cancelled").length;
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 px-4 py-10">
@@ -87,7 +111,7 @@ function EventParticipantsContent() {
             {event?.title || "Event Participants"}
           </h1>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
-            Active registrations: {activeCount}
+            Registered participants: {activeCount}
             {event?.capacity ? ` / ${event.capacity} seats` : ""}
           </p>
         </div>
@@ -124,20 +148,27 @@ function EventParticipantsContent() {
               <tr>
                 <th className="px-4 py-3 font-semibold">Student</th>
                 <th className="px-4 py-3 font-semibold">Email</th>
+                {teamEvent && <th className="px-4 py-3 font-semibold">Team</th>}
                 <th className="px-4 py-3 font-semibold">Status</th>
                 <th className="px-4 py-3 font-semibold">Notes</th>
                 <th className="px-4 py-3 font-semibold">Registered On</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {participants.map((p) => (
+              {roster.map((p) => (
                 <tr key={p.id}>
                   <td className="px-4 py-3 font-medium">
-                    {p.profiles?.full_name || "FCSIT Student"}
+                    {p.name}
                   </td>
                   <td className="px-4 py-3 text-[var(--text-secondary)]">
-                    {p.profiles?.email || "—"}
+                    {p.email || "—"}
                   </td>
+                  {teamEvent && (
+                    <td className="px-4 py-3">
+                      {p.team || "—"}
+                      {p.role && <span className="block text-[var(--text-muted)]">{p.role}</span>}
+                    </td>
+                  )}
                   <td className="px-4 py-3">
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
@@ -153,7 +184,7 @@ function EventParticipantsContent() {
                     {p.notes || "—"}
                   </td>
                   <td className="px-4 py-3 text-[var(--text-muted)]">
-                    {new Date(p.created_at).toLocaleDateString("en-MY")}
+                    {new Date(p.createdAt).toLocaleDateString("en-MY")}
                   </td>
                 </tr>
               ))}

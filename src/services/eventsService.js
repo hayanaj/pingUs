@@ -142,7 +142,7 @@ export async function getEventById(eventId) {
 export async function getEventExtras(eventId, userId = null) {
   const supabase = createClient();
 
-  const [teammatesRes, reviewsRes, regCountRes, userRegRes] = await Promise.all([
+  const [teammatesRes, reviewsRes, seatCountRes, regCountRes, userRegRes] = await Promise.all([
     supabase
       .from("teammate_posts")
       .select(`
@@ -176,6 +176,8 @@ export async function getEventExtras(eventId, userId = null) {
       .eq("event_id", eventId)
       .order("created_at", { ascending: false }),
 
+    supabase.rpc("count_event_registration_seats", { p_event_id: eventId }),
+
     supabase
       .from("registrations")
       .select("id", { count: "exact", head: true })
@@ -195,7 +197,7 @@ export async function getEventExtras(eventId, userId = null) {
   return {
     teammatePosts: teammatesRes.data ?? [],
     reviews: reviewsRes.data ?? [],
-    registeredCount: regCountRes.count ?? 0,
+    registeredCount: seatCountRes.data ?? regCountRes.count ?? 0,
     userRegistration: userRegRes.data ?? null,
   };
 }

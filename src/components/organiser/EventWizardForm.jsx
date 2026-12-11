@@ -195,6 +195,10 @@ const handleFinalSubmit = async () => {
         title: (title ?? "").trim(),
         category,
         participation_type: participationType === "team" ? "team" : "individual",
+        ...(participationType === "team" && {
+            min_team_size: minTeamSize,
+            max_team_size: maxTeamSize,
+        }),
         location: resolvedLocation,
         event_date: new Date(startsAt).toISOString(),
         ends_at: new Date(endsAt).toISOString(),

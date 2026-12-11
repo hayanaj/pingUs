@@ -62,6 +62,8 @@ function EditEventContent() {
           status: ev.status || "published",
           description: ev.description || "",
           participation_type: isTeamEvent(ev) ? "team" : "individual",
+          minTeamSize: ev.min_team_size,
+          maxTeamSize: ev.max_team_size,
         });
       } catch (err) {
         if (active) setErrorMsg(err.message || "Could not load event.");

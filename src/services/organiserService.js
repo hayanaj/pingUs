@@ -54,6 +54,8 @@ export async function createOrganiserEvent(organiserId, payload = {}) {
       banner_url: cleanText(payload.banner_url) || null,
       status: payload.status === "draft" ? "draft" : "published",
       participation_type: normalizeParticipationType(payload),
+      min_team_size: payload.min_team_size,
+      max_team_size: payload.max_team_size,
     })
     .select()
     .single();
@@ -75,6 +77,8 @@ export async function updateOrganiserEvent(eventId, payload = {}) {
     event_date: payload.event_date,
     ends_at: payload.ends_at,
     registration_closes_at: payload.registration_closes_at,
+    min_team_size: payload.min_team_size,
+    max_team_size: payload.max_team_size,
     capacity: payload.capacity,
     banner_url: cleanText(payload.banner_url) || null,
     status: payload.status || "published",
@@ -113,6 +117,7 @@ export async function getEventParticipants(eventId) {
       status,
       notes,
       created_at,
+      team_registrations (team_name, members),
       profiles (
         full_name,
         email

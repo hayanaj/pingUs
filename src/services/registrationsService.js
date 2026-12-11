@@ -1,11 +1,11 @@
 import { createClient } from "@/lib/supabase/client";
 
-export async function getUserEventRegistration(eventId, userId) {
+export async function getUserEventRegistration(eventId, userId, includeTeam = false) {
 const supabase = createClient();
 
 const { data, error } = await supabase
     .from("registrations")
-    .select("*")
+    .select(includeTeam ? "*, team_registrations(team_name, members)" : "*")
     .eq("event_id", eventId)
     .eq("user_id", userId)
     .maybeSingle();
@@ -62,4 +62,15 @@ const { data, error } = await supabase
 
 if (error) throw error;
 return data;
+}
+
+export async function registerNamedEventTeam({ eventId, teamName, members, notes }) {
+  const { data, error } = await createClient().rpc("register_named_event_team", {
+    p_event_id: eventId,
+    p_team_name: teamName,
+    p_members: members,
+    p_notes: notes,
+  });
+  if (error) throw error;
+  return data;
 }

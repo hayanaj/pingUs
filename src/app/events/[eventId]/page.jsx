@@ -188,10 +188,10 @@ return (
         <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-[var(--border-subtle)] pt-6">
             {isRegistered ? (
             <Link
-                href="/profile"
+                href={teamAllowed ? `/events/${eventId}/register` : "/profile"}
                 className="rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-5 py-2.5 text-xs font-semibold text-emerald-300"
             >
-                ✓ Registered (Manage in Profile)
+                {teamAllowed ? "View team registration" : "✓ Registered (Manage in Profile)"}
             </Link>
             ) : (
             <button
@@ -200,7 +200,7 @@ return (
                 onClick={handleRegisterClick}
                 className="rounded-xl bg-[#B55DD5] px-6 py-2.5 text-xs font-semibold text-white transition hover:bg-[#C6A0D4] hover:text-[#0A0A0C] disabled:opacity-50"
             >
-                {registrationClosed ? "Registration closed" : seatsLeft === 0 ? "Event Full" : "Register Now"}
+                {registrationClosed ? "Registration closed" : seatsLeft === 0 ? "Event Full" : teamAllowed ? "Register team" : "Register Now"}
             </button>
             )}
 

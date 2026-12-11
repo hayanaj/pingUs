@@ -28,14 +28,20 @@ function EditEventContent() {
         const ev = await getEventById(eventId);
         if (!active) return;
 
+        const pad = (n) => String(n).padStart(2, "0");
         let startDate = "";
         let startTime = "09:00";
         if (ev.event_date) {
           const d = new Date(ev.event_date);
-          const pad = (n) => String(n).padStart(2, "0");
           startDate = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
           startTime = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
         }
+
+        const end = ev.ends_at ? new Date(ev.ends_at) : null;
+        const endDate = end
+          ? `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}`
+          : "";
+        const endTime = end ? `${pad(end.getHours())}:${pad(end.getMinutes())}` : "";
 
         setInitialValues({
           title: ev.title || "",
@@ -43,6 +49,8 @@ function EditEventContent() {
           location: ev.location || "",
           startDate,
           startTime,
+          endDate,
+          endTime,
           capacity: ev.capacity ? String(ev.capacity) : "100",
           banner_url: ev.banner_url || "",
           status: ev.status || "published",

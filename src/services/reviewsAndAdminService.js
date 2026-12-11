@@ -48,6 +48,7 @@ const { data, error } = await supabase
         title,
         category,
         event_date,
+        ends_at,
         location
     )
     `)

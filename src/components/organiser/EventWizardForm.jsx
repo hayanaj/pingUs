@@ -53,7 +53,8 @@ const [enableConnect, setEnableConnect] = useState(
 
 const [startDate, setStartDate] = useState(initialValues?.startDate || "");
 const [startTime, setStartTime] = useState(initialValues?.startTime || "09:00");
-const [endTime, setEndTime] = useState(initialValues?.endTime || "17:00");
+const [endDate, setEndDate] = useState(initialValues?.endDate || "");
+const [endTime, setEndTime] = useState(initialValues ? initialValues.endTime : "17:00");
 
 const initialVenueInList = FCSIT_VENUES.includes(initialValues?.location)
     ? initialValues.location
@@ -167,16 +168,19 @@ const handleFinalSubmit = async () => {
     setSubmitting(true);
 
     try {
-    const isoDateTime = startDate
-        ? new Date(`${startDate}T${startTime || "09:00"}`).toISOString()
-        : null;
+    const startsAt = Date.parse(`${startDate}T${startTime}`);
+    const endsAt = Date.parse(`${endDate || startDate}T${endTime}`);
+    if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt) || endsAt <= startsAt) {
+        throw new Error("Choose an end date and time after the event starts.");
+    }
 
     await onSubmitEvent({
         title: (title ?? "").trim(),
         category,
         participation_type: participationType === "team" ? "team" : "individual",
         location: resolvedLocation,
-        event_date: isoDateTime,
+        event_date: new Date(startsAt).toISOString(),
+        ends_at: new Date(endsAt).toISOString(),
         capacity: capacity ? Number(capacity) : 50,
         banner_url: (bannerUrl ?? "").trim() || null,
         status,
@@ -405,7 +409,7 @@ return (
                 Session(s) <span className="text-[#E879F9]">*</span>
                 </label>
 
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                     <span className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
                     Start Date <span className="text-[#E879F9]">*</span>
@@ -433,11 +437,25 @@ return (
                 </div>
 
                 <div>
+                    <label htmlFor="event-end-date" className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
+                        End Date (defaults to start date)
+                    </label>
+                    <input
+                    id="event-end-date"
+                    type="date"
+                    min={startDate}
+                    value={endDate || startDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs focus:border-[#C6A0D4] focus:outline-none"
+                    />
+                </div>
+                <div>
                     <span className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
-                    End Time
+                    End Time <span className="text-[#E879F9]">*</span>
                     </span>
                     <input
                     type="time"
+                    required
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs focus:border-[#C6A0D4] focus:outline-none"

@@ -45,6 +45,7 @@ export async function createOrganiserEvent(organiserId, payload = {}) {
       event_date: payload.event_date
         ? new Date(payload.event_date).toISOString()
         : null,
+      ends_at: payload.ends_at,
       capacity:
         payload.capacity !== undefined && payload.capacity !== null && payload.capacity !== ""
           ? Number(payload.capacity)
@@ -75,6 +76,7 @@ export async function updateOrganiserEvent(eventId, payload = {}) {
     event_date: payload.event_date
       ? new Date(payload.event_date).toISOString()
       : null,
+    ends_at: payload.ends_at,
     capacity:
       payload.capacity !== undefined && payload.capacity !== null && payload.capacity !== ""
         ? Number(payload.capacity)

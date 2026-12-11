@@ -16,6 +16,18 @@ function AfterEventContent() {
 const { user, role } = useAuth();
 
 const [reviews, setReviews] = useState([]);
+const [reviewOrder, setReviewOrder] = useState("recent");
+const [reviewCategory, setReviewCategory] = useState("");
+
+const reviewCategories = [...new Set(reviews.map((review) => review.events?.category).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
+const visibleReviews = reviews
+    .filter((review) => !reviewCategory || review.events?.category === reviewCategory)
+    .sort((a, b) => {
+    const first = Date.parse(a.created_at) || 0;
+    const second = Date.parse(b.created_at) || 0;
+    return reviewOrder === "oldest" ? first - second : second - first;
+    });
 const [selectableEvents, setSelectableEvents] = useState([]);
 const [selectedEventId, setSelectedEventId] = useState("");
 const [rating, setRating] = useState(5);
@@ -52,10 +64,14 @@ useEffect(() => {
         }
 
         if (!active) return;
-        setSelectableEvents(eventChoices);
-        if (eventChoices.length > 0) {
-        setSelectedEventId((prev) => prev || eventChoices[0].id);
-        }
+        const now = Date.now();
+        const endedEvents = eventChoices.filter((event) => Date.parse(event.ends_at) <= now);
+        setSelectableEvents(endedEvents);
+        setSelectedEventId((prev) =>
+            endedEvents.some((event) => String(event.id) === prev)
+            ? prev
+            : String(endedEvents[0]?.id ?? "")
+        );
     } catch (err) {
         if (active) {
         setErrorMsg(err.message || "Could not load post-event reviews.");
@@ -79,8 +95,8 @@ const handleSubmit = async (e) => {
     return;
     }
 
-    if (!selectedEventId) {
-    setErrorMsg("Please choose an event to review.");
+    if (!selectableEvents.some((event) => String(event.id) === selectedEventId)) {
+    setErrorMsg("Please choose an event that has ended.");
     return;
     }
 
@@ -126,9 +142,9 @@ return (
         <span className="text-xs font-semibold uppercase tracking-wider text-[#C6A0D4]">
         After-Event Hub
         </span>
-        <h1 className="mt-1 text-3xl font-bold">Student Reviews &amp; Reflections</h1>
+        <h1 className="mt-1 text-3xl font-bold">Student Reviews</h1>
         <p className="mt-1 text-xs text-[var(--text-muted)]">
-        Rate workshops, hackathons, and talks you attended to help FCSIT organisers improve future events.
+        Rate the events you attended to help FCSIT organisers improve future events.
         </p>
     </div>
 
@@ -154,12 +170,13 @@ return (
                 Select Event
             </label>
             <select
+                disabled={loading || selectableEvents.length === 0}
                 value={selectedEventId}
                 onChange={(e) => setSelectedEventId(e.target.value)}
                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-2.5 text-sm focus:border-[#C6A0D4] focus:outline-none"
             >
                 {selectableEvents.length === 0 ? (
-                <option value="">No events available yet</option>
+                <option value="">No completed events available</option>
                 ) : (
                 selectableEvents.map((ev) => (
                     <option key={ev.id} value={ev.id}>
@@ -221,7 +238,7 @@ return (
 
         <button
             type="submit"
-            disabled={submitting || selectableEvents.length === 0}
+            disabled={loading || submitting || selectableEvents.length === 0}
             className="rounded-xl bg-[#B55DD5] px-6 py-2.5 text-xs font-semibold text-white transition hover:bg-[#C6A0D4] hover:text-[#0A0A0C] disabled:opacity-50"
         >
             {submitting ? "Submitting..." : "Submit Review"}
@@ -231,7 +248,38 @@ return (
 
     {/* Community Reviews Feed */}
     <section className="space-y-4">
-        <h2 className="text-xl font-bold">Recent Event Reviews ({reviews.length})</h2>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+        <h2 className="text-xl font-bold">Event Reviews ({visibleReviews.length})</h2>
+        <div className="flex flex-wrap gap-3">
+            <label className="grid gap-1 text-xs font-semibold">
+            Sort by
+            <select
+                value={reviewOrder}
+                onChange={(e) => setReviewOrder(e.target.value)}
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+            >
+                <option value="recent">Most recent</option>
+                <option value="oldest">Oldest first</option>
+            </select>
+            </label>
+            <label className="grid gap-1 text-xs font-semibold">
+            Event category
+            <select
+                value={reviewCategory}
+                onChange={(e) => setReviewCategory(e.target.value)}
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+            >
+                <option value="">All categories</option>
+                {reviewCategory && !reviewCategories.includes(reviewCategory) && (
+                <option value={reviewCategory}>{reviewCategory}</option>
+                )}
+                {reviewCategories.map((category) => (
+                <option key={category} value={category}>{category}</option>
+                ))}
+            </select>
+            </label>
+        </div>
+        </div>
 
         {loading ? (
         <div className="space-y-3">
@@ -242,15 +290,17 @@ return (
             />
             ))}
         </div>
-        ) : reviews.length === 0 ? (
+        ) : visibleReviews.length === 0 ? (
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-10 text-center">
             <p className="text-sm text-[var(--text-muted)]">
-            No reviews yet. Be the first student to share feedback!
+            {reviewCategory
+                ? "No reviews in this category."
+                : "No reviews yet. Be the first student to share feedback!"}
             </p>
         </div>
         ) : (
         <div className="space-y-4">
-            {reviews.map((rev) => {
+            {visibleReviews.map((rev) => {
             const isOwn = user?.id === rev.user_id;
 
             return (

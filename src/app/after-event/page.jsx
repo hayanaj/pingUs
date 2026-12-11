@@ -1,749 +1,334 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { EVENT_CATEGORIES } from "@/services/eventsService";
+import { useAuth } from "@/context/AuthContext";
+import { getPublishedEvents } from "@/services/eventsService";
+import {
+deleteReview,
+getAllReviews,
+getUserAttendedEvents,
+submitEventReview,
+} from "@/services/reviewsAndAdminService";
+import StudentVerifyModal from "@/components/ui/StudentVerifyModal";
 
-const CATEGORY_OPTIONS = EVENT_CATEGORIES.filter((c) => c !== "All");
+function AfterEventContent() {
+const { user, role } = useAuth();
 
-const FCSIT_VENUES = [
-"Dewan Kuliah 1 (DK1), FCSIT",
-"Dewan Kuliah 2 (DK2), FCSIT",
-"The Cube, FCSIT",
-"Multimedia Lab 1, FCSIT",
-"Micro Lab 2, FCSIT",
-"Foyer Block A, FCSIT",
-"Auditorium, Perdanasiswa UM",
-"Online (Microsoft Teams / Zoom)",
-"Other / Custom Venue",
-];
+const [reviews, setReviews] = useState([]);
+const [selectableEvents, setSelectableEvents] = useState([]);
+const [selectedEventId, setSelectedEventId] = useState("");
+const [rating, setRating] = useState(5);
+const [comment, setComment] = useState("");
 
-const STEPS = [
-{ id: 1, title: "Organiser", subtitle: "Your account" },
-{ id: 2, title: "Event Details", subtitle: "About your event" },
-{ id: 3, title: "Banner", subtitle: "Upload image" },
-{ id: 4, title: "Ticketing", subtitle: "Entry & capacity" },
-];
-
-export default function EventWizardForm({
-organiserName = "Organiser",
-organiserEmail = "",
-initialValues = null,
-submitLabel = "Publish Event",
-onSubmitEvent,
-}) {
-// Step 1 is pre-completed from the logged-in organiser's profile
-const [step, setStep] = useState(2);
-
-// Step 2: Event Details ("individual" | "team")
-const [title, setTitle] = useState(initialValues?.title || "");
-const [category, setCategory] = useState(
-    initialValues?.category || CATEGORY_OPTIONS[0] || "Hackathon"
-);
-const initialParticipation =
-    initialValues?.participation_type ?? initialValues?.participationType;
-const [participationType, setParticipationType] = useState(
-    initialParticipation === "team" ? "team" : "individual"
-);
-const [minTeamSize, setMinTeamSize] = useState(initialValues?.minTeamSize || 2);
-const [maxTeamSize, setMaxTeamSize] = useState(initialValues?.maxTeamSize || 4);
-const [enableConnect, setEnableConnect] = useState(
-    initialValues?.enableConnect ?? true
-);
-
-const [startDate, setStartDate] = useState(initialValues?.startDate || "");
-const [startTime, setStartTime] = useState(initialValues?.startTime || "09:00");
-const [endTime, setEndTime] = useState(initialValues?.endTime || "17:00");
-
-const initialVenueInList = FCSIT_VENUES.includes(initialValues?.location)
-    ? initialValues.location
-    : initialValues?.location
-    ? "Other / Custom Venue"
-    : FCSIT_VENUES[0];
-
-const [selectedVenue, setSelectedVenue] = useState(initialVenueInList);
-const [customVenue, setCustomVenue] = useState(
-    initialVenueInList === "Other / Custom Venue" ? initialValues?.location || "" : ""
-);
-const [description, setDescription] = useState(initialValues?.description || "");
-
-// Step 3: Banner
-const [bannerPreview, setBannerPreview] = useState(initialValues?.banner_url || "");
-const [bannerUrl, setBannerUrl] = useState(initialValues?.banner_url || "");
-const [bannerFileName, setBannerFileName] = useState("");
-
-// Step 4: Ticketing & Capacity
-const [eventFeeType, setEventFeeType] = useState(
-    initialValues?.eventFeeType || "free"
-);
-const [tickets, setTickets] = useState(
-    initialValues?.tickets || [{ name: "General Admission", price: "0.00" }]
-);
-const [capacity, setCapacity] = useState(initialValues?.capacity || "100");
-const [status, setStatus] = useState(initialValues?.status || "published");
-
-const [stepError, setStepError] = useState("");
+const [loading, setLoading] = useState(true);
 const [submitting, setSubmitting] = useState(false);
+const [errorMsg, setErrorMsg] = useState("");
+const [successMsg, setSuccessMsg] = useState("");
+const [verifyModalOpen, setVerifyModalOpen] = useState(false);
 
-const resolvedLocation =
-    selectedVenue === "Other / Custom Venue"
-    ? (customVenue ?? "").trim()
-    : selectedVenue;
+useEffect(() => {
+    let active = true;
 
-const handleFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const loadInitial = async () => {
+    setLoading(true);
+    setErrorMsg("");
 
-    if (!["image/jpeg", "image/png", "image/jpg"].includes(file.type)) {
-    setStepError("Valid file formats: JPG, PNG.");
+    try {
+        const [allReviews, published] = await Promise.all([
+        getAllReviews(),
+        getPublishedEvents(),
+        ]);
+
+        if (!active) return;
+        setReviews(allReviews || []);
+
+        let eventChoices = published || [];
+        if (user?.id && role !== "guest") {
+        const attended = await getUserAttendedEvents(user.id);
+        if (attended && attended.length > 0) {
+            eventChoices = attended;
+        }
+        }
+
+        if (!active) return;
+        setSelectableEvents(eventChoices);
+        if (eventChoices.length > 0) {
+        setSelectedEventId((prev) => prev || eventChoices[0].id);
+        }
+    } catch (err) {
+        if (active) {
+        setErrorMsg(err.message || "Could not load post-event reviews.");
+        }
+    } finally {
+        if (active) setLoading(false);
+    }
+    };
+
+    loadInitial();
+    return () => {
+    active = false;
+    };
+}, [user?.id, role]);
+
+const handleSubmit = async (e) => {
+    e.preventDefault();
+
+    if (!user || role === "guest") {
+    setVerifyModalOpen(true);
     return;
     }
 
-    setStepError("");
-    setBannerFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = () => {
-    if (typeof reader.result === "string") {
-        setBannerPreview(reader.result);
-        setBannerUrl(reader.result);
-    }
-    };
-    reader.readAsDataURL(file);
-};
-
-const handleAddTicket = () => {
-    setTickets((prev) => [...prev, { name: "", price: "0.00" }]);
-};
-
-const handleUpdateTicket = (idx, field, val) => {
-    setTickets((prev) =>
-    prev.map((item, i) => (i === idx ? { ...item, [field]: val } : item))
-    );
-};
-
-const handleRemoveTicket = (idx) => {
-    setTickets((prev) => prev.filter((_, i) => i !== idx));
-};
-
-const validateAndNext = () => {
-    setStepError("");
-
-    if (step === 2) {
-    if (!title.trim()) {
-        setStepError("Please enter an Event Title.");
-        return;
-    }
-    if (!startDate) {
-        setStepError("Please select a Start Date.");
-        return;
-    }
-    if (!resolvedLocation) {
-        setStepError("Please select or enter a Location.");
-        return;
-    }
-    if (!description.trim()) {
-        setStepError("Please provide an Event Description.");
-        return;
-    }
+    if (!selectedEventId) {
+    setErrorMsg("Please choose an event to review.");
+    return;
     }
 
-    setStep((prev) => Math.min(4, prev + 1));
-};
-
-const handleFinalSubmit = async () => {
-    if (submitting) return;
-    setStepError("");
     setSubmitting(true);
+    setErrorMsg("");
+    setSuccessMsg("");
 
     try {
-    const isoDateTime = startDate
-        ? new Date(`${startDate}T${startTime || "09:00"}`).toISOString()
-        : null;
-
-    await onSubmitEvent({
-        title: (title ?? "").trim(),
-        category,
-        participation_type: participationType,
-        location: resolvedLocation,
-        event_date: isoDateTime,
-        capacity: capacity ? Number(capacity) : null,
-        banner_url: (bannerUrl ?? "").trim() || null,
-        status,
-        description: (description ?? "").trim(),
-        meta: {
-        participationType,
-        minTeamSize: participationType === "team" ? minTeamSize : 1,
-        maxTeamSize: participationType === "team" ? maxTeamSize : 1,
-        enableConnect: participationType === "team" ? enableConnect : false,
-        endTime,
-        eventFeeType,
-        tickets,
-        },
+    const saved = await submitEventReview({
+        eventId: selectedEventId,
+        userId: user.id,
+        rating,
+        comment,
     });
+
+    setReviews((prev) => {
+        const filtered = prev.filter((r) => r.id !== saved.id);
+        return [saved, ...filtered];
+    });
+    setComment("");
+    setRating(5);
+    setSuccessMsg("Thank you! Your post-event review has been published.");
     } catch (err) {
-    setStepError(err.message || "Could not save event.");
+    setErrorMsg(err.message || "Failed to submit review.");
+    } finally {
     setSubmitting(false);
     }
 };
 
+const handleDeleteOwnReview = async (reviewId) => {
+    try {
+    await deleteReview(reviewId);
+    setReviews((prev) => prev.filter((r) => r.id !== reviewId));
+    } catch (err) {
+    setErrorMsg(err.message || "Could not delete review.");
+    }
+};
+
 return (
-    <div className="mx-auto max-w-4xl space-y-8">
-    {/* 4-Step Progress Bar */}
-    <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 sm:p-6">
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        {STEPS.map((s) => {
-            const isDone = step > s.id;
-            const isCurrent = step === s.id;
+    <div className="mx-auto max-w-5xl space-y-8">
+    {/* Header */}
+    <div>
+        <span className="text-xs font-semibold uppercase tracking-wider text-[#C6A0D4]">
+        After-Event Hub
+        </span>
+        <h1 className="mt-1 text-3xl font-bold">Student Reviews &amp; Reflections</h1>
+        <p className="mt-1 text-xs text-[var(--text-muted)]">
+        Rate workshops, hackathons, and talks you attended to help FCSIT organisers improve future events.
+        </p>
+    </div>
+
+    {/* Review Submission Card */}
+    <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-8">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-bold">Leave a Review</h2>
+        {(!user || role === "guest") && (
+            <button
+            type="button"
+            onClick={() => setVerifyModalOpen(true)}
+            className="text-xs font-semibold text-[#E879F9] hover:underline"
+            >
+            Verify SiswaMail to post →
+            </button>
+        )}
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
+            <div>
+            <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
+                Select Event
+            </label>
+            <select
+                value={selectedEventId}
+                onChange={(e) => setSelectedEventId(e.target.value)}
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-2.5 text-sm focus:border-[#C6A0D4] focus:outline-none"
+            >
+                {selectableEvents.length === 0 ? (
+                <option value="">No events available yet</option>
+                ) : (
+                selectableEvents.map((ev) => (
+                    <option key={ev.id} value={ev.id}>
+                    {ev.title}
+                    </option>
+                ))
+                )}
+            </select>
+            </div>
+
+            <div>
+            <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
+                Rating
+            </label>
+            <div className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5">
+                {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                    key={star}
+                    type="button"
+                    onClick={() => setRating(star)}
+                    className={`text-xl transition ${
+                    star <= rating
+                        ? "text-[#E879F9]"
+                        : "text-[var(--text-muted)] opacity-40"
+                    }`}
+                    aria-label={`Rate ${star} stars`}
+                >
+                    ★
+                </button>
+                ))}
+            </div>
+            </div>
+        </div>
+
+        <div>
+            <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
+            Your Feedback
+            </label>
+            <textarea
+            rows={3}
+            required
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder="What did you enjoy most? Any suggestions for the organising committee?"
+            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-3 text-sm focus:border-[#C6A0D4] focus:outline-none"
+            />
+        </div>
+
+        {errorMsg && (
+            <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-300">
+            {errorMsg}
+            </p>
+        )}
+        {successMsg && (
+            <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300">
+            {successMsg}
+            </p>
+        )}
+
+        <button
+            type="submit"
+            disabled={submitting || selectableEvents.length === 0}
+            className="rounded-xl bg-[#B55DD5] px-6 py-2.5 text-xs font-semibold text-white transition hover:bg-[#C6A0D4] hover:text-[#0A0A0C] disabled:opacity-50"
+        >
+            {submitting ? "Submitting..." : "Submit Review"}
+        </button>
+        </form>
+    </section>
+
+    {/* Community Reviews Feed */}
+    <section className="space-y-4">
+        <h2 className="text-xl font-bold">Recent Event Reviews ({reviews.length})</h2>
+
+        {loading ? (
+        <div className="space-y-3">
+            {[1, 2, 3].map((n) => (
+            <div
+                key={n}
+                className="h-28 animate-pulse rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+            />
+            ))}
+        </div>
+        ) : reviews.length === 0 ? (
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-10 text-center">
+            <p className="text-sm text-[var(--text-muted)]">
+            No reviews yet. Be the first student to share feedback!
+            </p>
+        </div>
+        ) : (
+        <div className="space-y-4">
+            {reviews.map((rev) => {
+            const isOwn = user?.id === rev.user_id;
 
             return (
-            <button
-                key={s.id}
-                type="button"
-                onClick={() => {
-                if (s.id >= 2) {
-                    setStepError("");
-                    setStep(s.id);
-                }
-                }}
-                className="text-left focus:outline-none"
-            >
-                <div
-                className={`h-1 w-full rounded-full transition ${
-                    isDone || isCurrent ? "bg-[#B55DD5]" : "bg-[var(--border-subtle)]"
-                }`}
-                />
-                <div className="mt-3 flex items-center gap-2.5">
-                <span
-                    className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold transition ${
-                    isDone
-                        ? "bg-[#B55DD5] text-white"
-                        : isCurrent
-                        ? "bg-[#E879F9]/25 text-[#E879F9] ring-1 ring-[#E879F9]"
-                        : "bg-[var(--bg-canvas)] text-[var(--text-muted)]"
-                    }`}
+                <article
+                key={rev.id}
+                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6"
                 >
-                    {isDone ? "✓" : s.id}
-                </span>
-                <div>
-                    <p className="text-xs font-semibold text-[var(--text-primary)]">
-                    {s.title}
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                    {rev.events && (
+                        <Link
+                        href={`/events/${rev.event_id}`}
+                        className="text-sm font-bold text-[#C6A0D4] hover:underline"
+                        >
+                        {rev.events.title}
+                        </Link>
+                    )}
+                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                        Reviewed by {rev.profiles?.full_name || "FCSIT Student"}
+                        {rev.created_at
+                        ? ` · ${new Date(rev.created_at).toLocaleDateString("en-MY")}`
+                        : ""}
                     </p>
-                    <p className="text-[11px] text-[var(--text-muted)]">{s.subtitle}</p>
-                </div>
-                </div>
-            </button>
-            );
-        })}
-        </div>
+                    </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 text-[11px] text-[var(--text-muted)]">
-        <span>
-            Verified Organiser: <strong className="text-[#C6A0D4]">{organiserName}</strong>
-            {organiserEmail ? ` (${organiserEmail})` : ""}
-        </span>
-        <span>Step {step} of 4</span>
-        </div>
-    </div>
-
-    {/* Main Wizard Card */}
-    <div className="space-y-8 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-10">
-        {/* STEP 2: EVENT DETAILS */}
-        {step === 2 && (
-        <div className="space-y-8">
-            <section className="space-y-5">
-            <h2 className="text-2xl font-bold">Event Details</h2>
-
-            <div className="grid items-center gap-2 sm:grid-cols-[180px_1fr]">
-                <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                Event Title <span className="text-[#E879F9]">*</span>
-                </label>
-                <input
-                type="text"
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Enter the name of your event"
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-2.5 text-sm focus:border-[#C6A0D4] focus:outline-none"
-                />
-            </div>
-
-            <div className="grid items-center gap-2 sm:grid-cols-[180px_1fr]">
-                <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                Event Category <span className="text-[#E879F9]">*</span>
-                </label>
-                <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-2.5 text-sm focus:border-[#C6A0D4] focus:outline-none"
-                >
-                {CATEGORY_OPTIONS.map((cat) => (
-                    <option key={cat} value={cat}>
-                    {cat}
-                    </option>
-                ))}
-                </select>
-            </div>
-
-            <div className="grid items-center gap-2 sm:grid-cols-[180px_1fr]">
-                <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                Participation Type <span className="text-[#E879F9]">*</span>
-                </label>
-                <div className="flex flex-wrap items-center gap-6 text-sm">
-                {[
-                    { id: "individual", label: "Individual" },
-                    { id: "team", label: "Team" },
-                ].map((opt) => (
-                    <label
-                    key={opt.id}
-                    className="flex cursor-pointer items-center gap-2 text-xs font-medium"
-                    >
-                    <input
-                        type="radio"
-                        name="participationType"
-                        checked={participationType === opt.id}
-                        onChange={() => setParticipationType(opt.id)}
-                        className="accent-[#B55DD5]"
-                    />
-                    <span>{opt.label}</span>
-                    </label>
-                ))}
-                </div>
-            </div>
-            </section>
-
-            {/* Conditional Team Settings */}
-            {participationType === "team" && (
-            <section className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-5">
-                <h3 className="text-lg font-bold">Team Settings</h3>
-
-                <div className="grid gap-6 sm:grid-cols-2">
-                <div className="flex items-center justify-between gap-4">
-                    <span className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Min Team Size <span className="text-[#E879F9]">*</span>
-                    </span>
                     <div className="flex items-center gap-3">
-                    <button
-                        type="button"
-                        onClick={() => setMinTeamSize((n) => Math.max(1, n - 1))}
-                        className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] text-sm font-bold hover:border-[#C6A0D4]"
-                    >
-                        −
-                    </button>
-                    <span className="w-6 text-center text-base font-bold">
-                        {minTeamSize}
+                    <span className="text-sm font-bold text-[#E879F9]">
+                        {"★".repeat(rev.rating)}
+                        <span className="opacity-30">
+                        {"★".repeat(Math.max(0, 5 - rev.rating))}
+                        </span>
                     </span>
-                    <button
+
+                    {isOwn && (
+                        <button
                         type="button"
-                        onClick={() => {
-                        setMinTeamSize((n) => n + 1);
-                        setMaxTeamSize((m) => Math.max(m, minTeamSize + 1));
-                        }}
-                        className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] text-sm font-bold hover:border-[#C6A0D4]"
-                    >
-                        +
-                    </button>
+                        onClick={() => handleDeleteOwnReview(rev.id)}
+                        className="rounded-lg border border-red-400/30 px-2.5 py-1 text-[11px] text-red-300 hover:bg-red-500/10"
+                        >
+                        Delete
+                        </button>
+                    )}
                     </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-4">
-                    <span className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Max Team Size <span className="text-[#E879F9]">*</span>
-                    </span>
-                    <div className="flex items-center gap-3">
-                    <button
-                        type="button"
-                        onClick={() =>
-                        setMaxTeamSize((n) => Math.max(minTeamSize, n - 1))
-                        }
-                        className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] text-sm font-bold hover:border-[#C6A0D4]"
-                    >
-                        −
-                    </button>
-                    <span className="w-6 text-center text-base font-bold">
-                        {maxTeamSize}
-                    </span>
-                    <button
-                        type="button"
-                        onClick={() => setMaxTeamSize((n) => n + 1)}
-                        className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] text-sm font-bold hover:border-[#C6A0D4]"
-                    >
-                        +
-                    </button>
-                    </div>
-                </div>
-                </div>
-
-                <label className="flex cursor-pointer items-center gap-2.5 pt-2 text-xs font-medium text-[var(--text-primary)]">
-                <input
-                    type="checkbox"
-                    checked={enableConnect}
-                    onChange={(e) => setEnableConnect(e.target.checked)}
-                    className="h-4 w-4 rounded accent-[#B55DD5]"
-                />
-                <span>Enable &ldquo;Connect&rdquo; feature (Teammate Finder)</span>
-                </label>
-            </section>
-            )}
-
-            {/* Date & Time */}
-            <section className="space-y-4">
-            <h3 className="text-xl font-bold">Date &amp; Time</h3>
-
-            <div className="grid items-start gap-3 sm:grid-cols-[180px_1fr]">
-                <label className="pt-2 text-xs font-semibold text-[var(--text-secondary)]">
-                Session(s) <span className="text-[#E879F9]">*</span>
-                </label>
-
-                <div className="grid gap-3 sm:grid-cols-3">
-                <div>
-                    <span className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
-                    Start Date <span className="text-[#E879F9]">*</span>
-                    </span>
-                    <input
-                    type="date"
-                    required
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs focus:border-[#C6A0D4] focus:outline-none"
-                    />
-                </div>
-
-                <div>
-                    <span className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
-                    Start Time <span className="text-[#E879F9]">*</span>
-                    </span>
-                    <input
-                    type="time"
-                    required
-                    value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs focus:border-[#C6A0D4] focus:outline-none"
-                    />
-                </div>
-
-                <div>
-                    <span className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
-                    End Time
-                    </span>
-                    <input
-                    type="time"
-                    value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs focus:border-[#C6A0D4] focus:outline-none"
-                    />
-                </div>
-                </div>
-            </div>
-            </section>
-
-            {/* Location */}
-            <section className="space-y-4">
-            <h3 className="text-xl font-bold">Location</h3>
-
-            <div className="grid items-start gap-3 sm:grid-cols-[180px_1fr]">
-                <label className="pt-2 text-xs font-semibold text-[var(--text-secondary)]">
-                Where will your event take place?{" "}
-                <span className="text-[#E879F9]">*</span>
-                </label>
-
-                <div className="space-y-2.5">
-                <select
-                    value={selectedVenue}
-                    onChange={(e) => setSelectedVenue(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-2.5 text-sm focus:border-[#C6A0D4] focus:outline-none"
-                >
-                    {FCSIT_VENUES.map((venue) => (
-                    <option key={venue} value={venue}>
-                        {venue}
-                    </option>
-                    ))}
-                </select>
-
-                {selectedVenue === "Other / Custom Venue" && (
-                    <input
-                    type="text"
-                    required
-                    value={customVenue}
-                    onChange={(e) => setCustomVenue(e.target.value)}
-                    placeholder="Enter venue or meeting link..."
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-2.5 text-sm focus:border-[#C6A0D4] focus:outline-none"
-                    />
+                {rev.comment && (
+                    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">
+                    {rev.comment}
+                    </p>
                 )}
-                </div>
-            </div>
-            </section>
-
-            {/* Additional Information */}
-            <section className="space-y-4">
-            <h3 className="text-xl font-bold">Additional Information</h3>
-
-            <div className="grid items-start gap-3 sm:grid-cols-[180px_1fr]">
-                <label className="pt-2 text-xs font-semibold text-[var(--text-secondary)]">
-                Event Description <span className="text-[#E879F9]">*</span>
-                </label>
-
-                <textarea
-                rows={5}
-                required
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Describe what's special about your event & other important details."
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-3 text-sm focus:border-[#C6A0D4] focus:outline-none"
-                />
-            </div>
-            </section>
+                </article>
+            );
+            })}
         </div>
         )}
+    </section>
 
-        {/* STEP 3: BANNER UPLOAD */}
-        {step === 3 && (
-        <div className="space-y-6">
-            <div>
-            <h2 className="text-2xl font-bold">Upload Image</h2>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
-                Valid file formats: JPG, PNG.
-            </p>
-            </div>
-
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
-            <label className="flex cursor-pointer flex-wrap items-center gap-3">
-                <span className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-semibold hover:border-[#C6A0D4]">
-                Choose File
-                </span>
-                <span className="text-xs text-[var(--text-muted)]">
-                {bannerFileName || "No file chosen"}
-                </span>
-                <input
-                type="file"
-                accept="image/png,image/jpeg"
-                onChange={handleFileChange}
-                className="hidden"
-                />
-            </label>
-            </div>
-
-            <div>
-            <label className="mb-1 block text-xs text-[var(--text-secondary)]">
-                Or paste an external Banner Image URL (Optional)
-            </label>
-            <input
-                type="url"
-                value={(bannerUrl || "").startsWith("data:") ? "" : bannerUrl || ""}
-                onChange={(e) => {
-                setBannerUrl(e.target.value);
-                setBannerPreview(e.target.value);
-                }}
-                placeholder="https://..."
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-2.5 text-sm focus:border-[#C6A0D4] focus:outline-none"
-            />
-            </div>
-
-            {bannerPreview && (
-            <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)]">
-                <img
-                src={bannerPreview}
-                alt="Event banner preview"
-                className="max-h-64 w-full object-cover"
-                />
-            </div>
-            )}
-        </div>
-        )}
-
-        {/* STEP 4: TICKETING & CAPACITY */}
-        {step === 4 && (
-        <div className="space-y-8">
-            <section className="space-y-4">
-            <h2 className="text-2xl font-bold">What type of event are you running?</h2>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-                <button
-                type="button"
-                onClick={() => setEventFeeType("ticketed")}
-                className={`flex flex-col items-center justify-center rounded-2xl border p-8 text-center transition ${
-                    eventFeeType === "ticketed"
-                    ? "border-[#B55DD5] bg-[#B55DD5]/15"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[#C6A0D4]"
-                }`}
-                >
-                <span className="text-2xl">🎟️</span>
-                <span className="mt-3 text-base font-bold">Ticketed Event</span>
-                <span className="mt-1 text-xs text-[var(--text-muted)]">
-                    My event requires tickets for entry
-                </span>
-                </button>
-
-                <button
-                type="button"
-                onClick={() => setEventFeeType("free")}
-                className={`flex flex-col items-center justify-center rounded-2xl border p-8 text-center transition ${
-                    eventFeeType === "free"
-                    ? "border-[#B55DD5] bg-[#B55DD5]/15"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[#C6A0D4]"
-                }`}
-                >
-                <span className="rounded-full border border-[#C6A0D4] px-3 py-1 text-xs font-extrabold text-[#C6A0D4]">
-                    FREE
-                </span>
-                <span className="mt-3 text-base font-bold">Free Event</span>
-                <span className="mt-1 text-xs text-[var(--text-muted)]">
-                    I&apos;m running a free event
-                </span>
-                </button>
-            </div>
-            </section>
-
-            {/* Conditional Ticket Tiers */}
-            {eventFeeType === "ticketed" && (
-            <section className="space-y-4">
-                <h3 className="text-xl font-bold">What tickets are you selling?</h3>
-
-                <div className="space-y-3">
-                {tickets.map((ticket, index) => (
-                    <div
-                    key={index}
-                    className="grid items-end gap-3 sm:grid-cols-[1fr_180px_auto]"
-                    >
-                    <div>
-                        <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
-                        Ticket Name
-                        </label>
-                        <input
-                        type="text"
-                        value={ticket.name}
-                        onChange={(e) =>
-                            handleUpdateTicket(index, "name", e.target.value)
-                        }
-                        placeholder="Ticket Name e.g. General Admission"
-                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm focus:border-[#C6A0D4] focus:outline-none"
-                        />
-                    </div>
-
-                    <div>
-                        <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
-                        Ticket Price (RM)
-                        </label>
-                        <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={ticket.price}
-                        onChange={(e) =>
-                            handleUpdateTicket(index, "price", e.target.value)
-                        }
-                        placeholder="0.00"
-                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm focus:border-[#C6A0D4] focus:outline-none"
-                        />
-                    </div>
-
-                    <div className="flex items-center gap-2 pb-1">
-                        {index === tickets.length - 1 && (
-                        <button
-                            type="button"
-                            onClick={handleAddTicket}
-                            title="Add another ticket tier"
-                            className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-subtle)] text-sm font-bold hover:border-[#C6A0D4]"
-                        >
-                            +
-                        </button>
-                        )}
-                        {tickets.length > 1 && (
-                        <button
-                            type="button"
-                            onClick={() => handleRemoveTicket(index)}
-                            className="rounded-lg px-2 py-1 text-xs text-red-300 hover:bg-red-500/10"
-                        >
-                            Remove
-                        </button>
-                        )}
-                    </div>
-                    </div>
-                ))}
-                </div>
-            </section>
-            )}
-
-            {/* Capacity & Publish Status */}
-            <section className="grid gap-4 border-t border-[var(--border-subtle)] pt-6 sm:grid-cols-2">
-            <div>
-                <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
-                Total Seat Capacity
-                </label>
-                <input
-                type="number"
-                min={1}
-                required
-                value={capacity}
-                onChange={(e) => setCapacity(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm focus:border-[#C6A0D4] focus:outline-none"
-                />
-            </div>
-
-            <div>
-                <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
-                Visibility Status
-                </label>
-                <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm focus:border-[#C6A0D4] focus:outline-none"
-                >
-                <option value="published">Published (Live on /events)</option>
-                <option value="draft">Draft (Save for later)</option>
-                </select>
-            </div>
-            </section>
-        </div>
-        )}
-
-        {stepError && (
-        <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-300">
-            {stepError}
-        </p>
-        )}
-
-        {/* Bottom Back / Continue / Submit Bar */}
-        <div className="grid grid-cols-2 gap-4 border-t border-[var(--border-subtle)] pt-6">
-        {step > 2 ? (
-            <button
-            type="button"
-            onClick={() => {
-                setStepError("");
-                setStep((prev) => prev - 1);
-            }}
-            className="rounded-xl border border-[#B55DD5] py-3 text-sm font-semibold text-[#C6A0D4] transition hover:bg-[#B55DD5]/10"
-            >
-            Back
-            </button>
-        ) : (
-            <Link
-            href="/organiser"
-            className="rounded-xl border border-[#B55DD5] py-3 text-center text-sm font-semibold text-[#C6A0D4] transition hover:bg-[#B55DD5]/10"
-            >
-            Back
-            </Link>
-        )}
-
-        {step < 4 ? (
-            <button
-            type="button"
-            onClick={validateAndNext}
-            className="rounded-xl bg-[#B55DD5] py-3 text-sm font-semibold text-white transition hover:bg-[#C6A0D4] hover:text-[#0A0A0C]"
-            >
-            Continue
-            </button>
-        ) : (
-            <button
-            type="button"
-            disabled={submitting}
-            onClick={handleFinalSubmit}
-            className="rounded-xl bg-[#B55DD5] py-3 text-sm font-semibold text-white transition hover:bg-[#C6A0D4] hover:text-[#0A0A0C] disabled:opacity-50"
-            >
-            {submitting ? "Saving..." : submitLabel}
-            </button>
-        )}
-        </div>
+    <StudentVerifyModal
+        isOpen={verifyModalOpen}
+        onClose={() => setVerifyModalOpen(false)}
+        actionLabel="submit a post-event review"
+    />
     </div>
-    </div>
+);
+}
+
+export default function AfterEventPage() {
+return (
+    <main className="px-4 py-10">
+    <Suspense
+        fallback={
+        <div className="mx-auto max-w-5xl space-y-4">
+            <div className="h-64 animate-pulse rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
+        </div>
+        }
+    >
+        <AfterEventContent />
+    </Suspense>
+    </main>
 );
 }

@@ -44,15 +44,15 @@ export default function LandingPage() {
           </span>
 
           <h1 className="mt-5 text-4xl font-extrabold tracking-tight sm:text-5xl">
-            Every FCSIT event, hackathon &amp; team—in{" "}
+            Every FCSIT event, hackathon &amp; team in{" "}
             <span className="bg-gradient-to-r from-[#C6A0D4] via-[#B55DD5] to-[#E879F9] bg-clip-text text-transparent">
               one ping.
             </span>
           </h1>
 
           <p className="mt-4 text-sm leading-relaxed text-[var(--text-secondary)] sm:text-base">
-            Stop digging through scattered WhatsApp forwards and Instagram stories. Discover upcoming
-            workshops, register in seconds, find hackathon teammates, and share post-event reviews
+            Stop digging through WhatsApp forwards and Instagram stories. Discover upcoming
+            workshops, register in seconds, find teammates, and share post-event reviews
             with your SiswaMail account.
           </p>
 
@@ -99,7 +99,7 @@ export default function LandingPage() {
           <h2 className="mt-4 text-lg font-bold">Centralized FCSIT Discovery</h2>
           <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
             Filter hackathons, coding workshops, tech talks, and club activities by category,
-            schedule, and seat availability—no login needed just to browse.
+            schedule, and seat availability.
           </p>
         </div>
 

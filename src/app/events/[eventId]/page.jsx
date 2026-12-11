@@ -157,7 +157,7 @@ return (
             {event.category || "FCSIT Event"}
             </span>
             <span className="rounded-full border border-[var(--border-subtle)] px-3 py-1 text-xs text-[var(--text-secondary)]">
-            {teamAllowed ? "Team-based" : "Individual"}
+            {teamAllowed ? "Team" : "Individual"}
             </span>
             {seatsLeft !== null && (
             <span className="rounded-full border border-[var(--border-subtle)] px-3 py-1 text-xs text-[#E879F9]">

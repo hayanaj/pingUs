@@ -47,6 +47,7 @@ function EditEventContent() {
           banner_url: ev.banner_url || "",
           status: ev.status || "published",
           description: ev.description || "",
+          participation_type: ev.participation_type === "team" ? "team" : "individual",
         });
       } catch (err) {
         if (active) setErrorMsg(err.message || "Could not load event.");

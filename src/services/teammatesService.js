@@ -1,108 +1,127 @@
 import { createClient } from "@/lib/supabase/client";
 
-export async function getTeammatePosts({ eventId = "all", search = "" } = {}) {
-const supabase = createClient();
+const safeTrim = (val) => (typeof val === "string" ? val.trim() : "");
 
-let query = supabase
+export async function getTeammatePosts({ eventId = "all", search = "" } = {}) {
+  const supabase = createClient();
+
+  let query = supabase
     .from("teammate_posts")
     .select(`
-    id,
-    event_id,
-    user_id,
-    title,
-    description,
-    skills_needed,
-    spots_open,
-    contact_info,
-    created_at,
-    profiles (
+      id,
+      event_id,
+      user_id,
+      title,
+      description,
+      skills_needed,
+      spots_open,
+      contact_info,
+      created_at,
+      profiles (
         full_name,
         email
-    ),
-    events (
+      ),
+      events (
         id,
         title,
         category,
         event_date
-    )
+      )
     `)
     .order("created_at", { ascending: false });
 
-if (eventId && eventId !== "all") {
+  if (eventId && eventId !== "all") {
     query = query.eq("event_id", eventId);
-}
+  }
 
-if (search.trim()) {
-    const term = search.trim();
+  const term = safeTrim(search);
+  if (term) {
     query = query.or(
-    `title.ilike.%${term}%,description.ilike.%${term}%`
+      `title.ilike.%${term}%,description.ilike.%${term}%`
     );
-}
+  }
 
-const { data, error } = await query;
-if (error) throw error;
-return data ?? [];
+  const { data, error } = await query;
+  if (error) throw error;
+  return data ?? [];
 }
 
 export async function createTeammatePost({
-eventId,
-userId,
-title,
-skillsInput,
-spotsOpen = 1,
-description,
-contactInfo,
-}) {
-const supabase = createClient();
+  eventId,
+  userId,
+  title,
+  roleNeeded,
+  skillsInput,
+  skillsNeeded,
+  spotsOpen = 1,
+  description,
+  contactInfo,
+} = {}) {
+  const supabase = createClient();
 
-// Convert comma-separated string into Postgres text[] array
-const skillsArray = (skillsInput || "")
+  if (!userId) {
+    throw new Error("Please sign in to post a teammate request.");
+  }
+
+  const rawSkills = Array.isArray(skillsNeeded)
+    ? skillsNeeded.join(",")
+    : String(skillsInput ?? skillsNeeded ?? "");
+
+  const skillsArray = rawSkills
     .split(",")
-    .map((s) => s.trim())
+    .map((s) => safeTrim(s))
     .filter(Boolean);
 
-const { data, error } = await supabase
+  const cleanTitle = safeTrim(title) || safeTrim(roleNeeded);
+  const cleanDescription = safeTrim(description);
+  const cleanContact = safeTrim(contactInfo);
+
+  if (!cleanTitle) {
+    throw new Error("Please enter the role or title needed.");
+  }
+
+  const { data, error } = await supabase
     .from("teammate_posts")
     .insert({
-    event_id: eventId,
-    user_id: userId,
-    title: title.trim(),
-    skills_needed: skillsArray.length > 0 ? skillsArray : null,
-    spots_open: Math.max(0, Number(spotsOpen) || 1),
-    description: description.trim(),
-    contact_info: contactInfo.trim(),
+      event_id: eventId || null,
+      user_id: userId,
+      title: cleanTitle,
+      skills_needed: skillsArray.length > 0 ? skillsArray : null,
+      spots_open: Math.max(1, Number(spotsOpen) || 1),
+      description: cleanDescription,
+      contact_info: cleanContact,
     })
     .select(`
-    id,
-    event_id,
-    user_id,
-    title,
-    description,
-    skills_needed,
-    spots_open,
-    contact_info,
-    created_at,
-    profiles (
+      id,
+      event_id,
+      user_id,
+      title,
+      description,
+      skills_needed,
+      spots_open,
+      contact_info,
+      created_at,
+      profiles (
         full_name,
         email
-    ),
-    events (
+      ),
+      events (
         id,
         title,
         category,
         event_date
-    )
+      )
     `)
     .single();
 
-if (error) throw error;
-return data;
+  if (error) throw error;
+  return data;
 }
 
 export async function updateTeammateSpots(postId, userId, nextSpotsOpen) {
-const supabase = createClient();
+  const supabase = createClient();
 
-const { data, error } = await supabase
+  const { data, error } = await supabase
     .from("teammate_posts")
     .update({ spots_open: Math.max(0, Number(nextSpotsOpen) || 0) })
     .eq("id", postId)
@@ -110,8 +129,8 @@ const { data, error } = await supabase
     .select()
     .single();
 
-if (error) throw error;
-return data;
+  if (error) throw error;
+  return data;
 }
 
 export async function deleteTeammatePost(postId) {

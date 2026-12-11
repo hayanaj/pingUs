@@ -1,22 +1,38 @@
 import { createClient } from "@/lib/supabase/client";
 
 export async function getOrganiserEvents(organiserId) {
-const supabase = createClient();
+  const supabase = createClient();
 
-const { data, error } = await supabase
+  const { data, error } = await supabase
     .from("events")
     .select("*")
     .eq("organiser_id", organiserId)
     .order("created_at", { ascending: false });
 
-if (error) throw error;
-return data ?? [];
+  if (error) throw error;
+  return data ?? [];
 }
 
 const cleanText = (val) => (typeof val === "string" ? val.trim() : "");
 
-export async function createOrganiserEvent(organiserId, payload) {
+function normalizeParticipationType(payload = {}) {
+  const raw =
+    payload.participation_type ??
+    payload.participationType ??
+    payload.meta?.participationType;
+
+  const val = String(raw ?? "").toLowerCase().trim();
+  return val === "team" || val === "team-based" || val.startsWith("team")
+    ? "team"
+    : "individual";
+}
+
+export async function createOrganiserEvent(organiserId, payload = {}) {
   const supabase = createClient();
+
+  if (!organiserId) {
+    throw new Error("You must be signed in to create an event.");
+  }
 
   const { data, error } = await supabase
     .from("events")
@@ -24,12 +40,18 @@ export async function createOrganiserEvent(organiserId, payload) {
       organiser_id: organiserId,
       title: cleanText(payload.title),
       description: cleanText(payload.description) || null,
-      category: payload.category,
-      location: cleanText(payload.location) || null,
-      event_date: payload.event_date ? new Date(payload.event_date).toISOString() : null,
-      capacity: payload.capacity ? Number(payload.capacity) : null,
+      category: payload.category || "Workshop",
+      location: cleanText(payload.location) || "FCSIT, Universiti Malaya",
+      event_date: payload.event_date
+        ? new Date(payload.event_date).toISOString()
+        : null,
+      capacity:
+        payload.capacity !== undefined && payload.capacity !== null && payload.capacity !== ""
+          ? Number(payload.capacity)
+          : 50,
       banner_url: cleanText(payload.banner_url) || null,
-      status: payload.status || "published",
+      status: payload.status === "draft" ? "draft" : "published",
+      participation_type: normalizeParticipationType(payload),
     })
     .select()
     .single();
@@ -38,21 +60,33 @@ export async function createOrganiserEvent(organiserId, payload) {
   return data;
 }
 
-export async function updateOrganiserEvent(eventId, payload) {
+export async function updateOrganiserEvent(eventId, payload = {}) {
   const supabase = createClient();
+
+  if (!eventId) {
+    throw new Error("Missing event ID for update.");
+  }
+
+  const updates = {
+    title: cleanText(payload.title),
+    description: cleanText(payload.description) || null,
+    category: payload.category,
+    location: cleanText(payload.location) || null,
+    event_date: payload.event_date
+      ? new Date(payload.event_date).toISOString()
+      : null,
+    capacity:
+      payload.capacity !== undefined && payload.capacity !== null && payload.capacity !== ""
+        ? Number(payload.capacity)
+        : null,
+    banner_url: cleanText(payload.banner_url) || null,
+    status: payload.status || "published",
+    participation_type: normalizeParticipationType(payload),
+  };
 
   const { data, error } = await supabase
     .from("events")
-    .update({
-      title: cleanText(payload.title),
-      description: cleanText(payload.description) || null,
-      category: payload.category,
-      location: cleanText(payload.location) || null,
-      event_date: payload.event_date ? new Date(payload.event_date).toISOString() : null,
-      capacity: payload.capacity ? Number(payload.capacity) : null,
-      banner_url: cleanText(payload.banner_url) || null,
-      status: payload.status || "published",
-    })
+    .update(updates)
     .eq("id", eventId)
     .select()
     .single();
@@ -60,36 +94,37 @@ export async function updateOrganiserEvent(eventId, payload) {
   if (error) throw error;
   return data;
 }
-export async function deleteOrganiserEvent(eventId) {
-const supabase = createClient();
 
-const { error } = await supabase
+export async function deleteOrganiserEvent(eventId) {
+  const supabase = createClient();
+
+  const { error } = await supabase
     .from("events")
     .delete()
     .eq("id", eventId);
 
-if (error) throw error;
+  if (error) throw error;
 }
 
 export async function getEventParticipants(eventId) {
-const supabase = createClient();
+  const supabase = createClient();
 
-const { data, error } = await supabase
+  const { data, error } = await supabase
     .from("registrations")
     .select(`
-    id,
-    user_id,
-    status,
-    notes,
-    created_at,
-    profiles (
+      id,
+      user_id,
+      status,
+      notes,
+      created_at,
+      profiles (
         full_name,
         email
-    )
+      )
     `)
     .eq("event_id", eventId)
     .order("created_at", { ascending: false });
 
-if (error) throw error;
-return data ?? [];
+  if (error) throw error;
+  return data ?? [];
 }

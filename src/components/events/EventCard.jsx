@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { isTeamEvent } from "@/services/eventsService";
 
 export default function EventCard({ event }) {
+const teamAllowed = isTeamEvent(event);
+
 const formattedDate = event.event_date
     ? new Date(event.event_date).toLocaleDateString("en-MY", {
         day: "numeric",
@@ -31,9 +34,14 @@ return (
             />
         ) : (
             <div className="flex h-full flex-col justify-between p-4">
-            <span className="w-fit rounded-full bg-[#0A0A0C]/75 px-3 py-1 text-[11px] font-semibold text-[#C6A0D4]">
+            <div className="flex items-center justify-between gap-2">
+                <span className="w-fit rounded-full bg-[#0A0A0C]/75 px-3 py-1 text-[11px] font-semibold text-[#C6A0D4]">
                 {event.category || "FCSIT Event"}
-            </span>
+                </span>
+                <span className="rounded-full bg-[#0A0A0C]/75 px-2.5 py-1 text-[10px] font-semibold text-[var(--text-secondary)]">
+                {teamAllowed ? "Team" : "Individual"}
+                </span>
+            </div>
             <p className="text-xs font-medium text-[var(--text-muted)]">
                 Universiti Malaya · FCSIT
             </p>
@@ -46,11 +54,18 @@ return (
             {formattedDate}
             {formattedTime ? ` · ${formattedTime}` : ""}
         </span>
-        {event.capacity && (
-            <span className="rounded-full bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[11px] text-[#E879F9]">
-            {event.capacity} seats
+        <div className="flex items-center gap-1.5">
+            {event.banner_url && (
+            <span className="rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                {teamAllowed ? "Team" : "Individual"}
             </span>
-        )}
+            )}
+            {event.capacity && (
+            <span className="rounded-full bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[11px] text-[#E879F9]">
+                {event.capacity} seats
+            </span>
+            )}
+        </div>
         </div>
 
         <h3 className="mt-2 line-clamp-2 text-lg font-bold transition group-hover:text-[#C6A0D4]">
@@ -74,12 +89,14 @@ return (
         >
             View Details
         </Link>
-        <Link
+        {teamAllowed && (
+            <Link
             href={`/events/${event.id}?tab=teammates`}
             className="rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[#C6A0D4] hover:text-[#C6A0D4]"
-        >
+            >
             Teammates
-        </Link>
+            </Link>
+        )}
         </div>
     </div>
     </article>

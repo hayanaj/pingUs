@@ -32,17 +32,19 @@ initialValues = null,
 submitLabel = "Publish Event",
 onSubmitEvent,
 }) {
-// Step 1 is pre-completed from the logged-in organiser's profile
 const [step, setStep] = useState(2);
 
-// Step 2: Event Details ("individual" | "team")
+const initialParticipation =
+    initialValues?.participation_type === "team" ||
+    initialValues?.participationType === "team"
+    ? "team"
+    : "individual";
+
 const [title, setTitle] = useState(initialValues?.title || "");
 const [category, setCategory] = useState(
     initialValues?.category || CATEGORY_OPTIONS[0] || "Hackathon"
 );
-const [participationType, setParticipationType] = useState(
-    initialValues?.participationType === "team" ? "team" : "individual"
-);
+const [participationType, setParticipationType] = useState(initialParticipation);
 const [minTeamSize, setMinTeamSize] = useState(initialValues?.minTeamSize || 2);
 const [maxTeamSize, setMaxTeamSize] = useState(initialValues?.maxTeamSize || 4);
 const [enableConnect, setEnableConnect] = useState(
@@ -61,16 +63,20 @@ const initialVenueInList = FCSIT_VENUES.includes(initialValues?.location)
 
 const [selectedVenue, setSelectedVenue] = useState(initialVenueInList);
 const [customVenue, setCustomVenue] = useState(
-    initialVenueInList === "Other / Custom Venue" ? initialValues?.location || "" : ""
+    initialVenueInList === "Other / Custom Venue"
+    ? initialValues?.location || ""
+    : ""
 );
-const [description, setDescription] = useState(initialValues?.description || "");
+const [description, setDescription] = useState(
+    initialValues?.description || ""
+);
 
-// Step 3: Banner
-const [bannerPreview, setBannerPreview] = useState(initialValues?.banner_url || "");
+const [bannerPreview, setBannerPreview] = useState(
+    initialValues?.banner_url || ""
+);
 const [bannerUrl, setBannerUrl] = useState(initialValues?.banner_url || "");
 const [bannerFileName, setBannerFileName] = useState("");
 
-// Step 4: Ticketing & Capacity
 const [eventFeeType, setEventFeeType] = useState(
     initialValues?.eventFeeType || "free"
 );
@@ -94,6 +100,13 @@ const handleFileChange = (e) => {
 
     if (!["image/jpeg", "image/png", "image/jpg"].includes(file.type)) {
     setStepError("Valid file formats: JPG, PNG.");
+    return;
+    }
+
+    if (file.size > 500 * 1024) {
+    setStepError(
+        "Image must be under 500 KB for direct preview, or paste a banner URL below."
+    );
     return;
     }
 
@@ -161,24 +174,16 @@ const handleFinalSubmit = async () => {
     await onSubmitEvent({
         title: (title ?? "").trim(),
         category,
+        participation_type: participationType === "team" ? "team" : "individual",
         location: resolvedLocation,
         event_date: isoDateTime,
-        capacity: capacity ? Number(capacity) : null,
+        capacity: capacity ? Number(capacity) : 50,
         banner_url: (bannerUrl ?? "").trim() || null,
         status,
         description: (description ?? "").trim(),
-        meta: {
-        participationType,
-        minTeamSize: participationType === "team" ? minTeamSize : 1,
-        maxTeamSize: participationType === "team" ? maxTeamSize : 1,
-        enableConnect: participationType === "team" ? enableConnect : false,
-        endTime,
-        eventFeeType,
-        tickets,
-        },
     });
     } catch (err) {
-    setStepError(err.message || "Could not save event.");
+    setStepError(err?.message || "Could not save event.");
     setSubmitting(false);
     }
 };
@@ -206,7 +211,9 @@ return (
             >
                 <div
                 className={`h-1 w-full rounded-full transition ${
-                    isDone || isCurrent ? "bg-[#B55DD5]" : "bg-[var(--border-subtle)]"
+                    isDone || isCurrent
+                    ? "bg-[#B55DD5]"
+                    : "bg-[var(--border-subtle)]"
                 }`}
                 />
                 <div className="mt-3 flex items-center gap-2.5">
@@ -225,7 +232,9 @@ return (
                     <p className="text-xs font-semibold text-[var(--text-primary)]">
                     {s.title}
                     </p>
-                    <p className="text-[11px] text-[var(--text-muted)]">{s.subtitle}</p>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                    {s.subtitle}
+                    </p>
                 </div>
                 </div>
             </button>
@@ -235,7 +244,8 @@ return (
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 text-[11px] text-[var(--text-muted)]">
         <span>
-            Verified Organiser: <strong className="text-[#C6A0D4]">{organiserName}</strong>
+            Verified Organiser:{" "}
+            <strong className="text-[#C6A0D4]">{organiserName}</strong>
             {organiserEmail ? ` (${organiserEmail})` : ""}
         </span>
         <span>Step {step} of 4</span>
@@ -321,7 +331,9 @@ return (
                     <div className="flex items-center gap-3">
                     <button
                         type="button"
-                        onClick={() => setMinTeamSize((n) => Math.max(1, n - 1))}
+                        onClick={() =>
+                        setMinTeamSize((n) => Math.max(1, n - 1))
+                        }
                         className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] text-sm font-bold hover:border-[#C6A0D4]"
                     >
                         −
@@ -377,7 +389,9 @@ return (
                     onChange={(e) => setEnableConnect(e.target.checked)}
                     className="h-4 w-4 rounded accent-[#B55DD5]"
                 />
-                <span>Enable &ldquo;Connect&rdquo; feature (Teammate Finder)</span>
+                <span>
+                    Enable &ldquo;Connect&rdquo; feature (Teammate Finder)
+                </span>
                 </label>
             </section>
             )}
@@ -551,7 +565,9 @@ return (
         {step === 4 && (
         <div className="space-y-8">
             <section className="space-y-4">
-            <h2 className="text-2xl font-bold">What type of event are you running?</h2>
+            <h2 className="text-2xl font-bold">
+                What type of event are you running?
+            </h2>
 
             <div className="grid gap-4 sm:grid-cols-2">
                 <button
@@ -593,7 +609,9 @@ return (
             {/* Conditional Ticket Tiers */}
             {eventFeeType === "ticketed" && (
             <section className="space-y-4">
-                <h3 className="text-xl font-bold">What tickets are you selling?</h3>
+                <h3 className="text-xl font-bold">
+                What tickets are you selling?
+                </h3>
 
                 <div className="space-y-3">
                 {tickets.map((ticket, index) => (

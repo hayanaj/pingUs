@@ -11,7 +11,9 @@ export default function NewEventPage() {
   const { user, profile } = useAuth();
 
   const handleCreate = async (payload) => {
-    if (!user?.id) return;
+    if (!user?.id) {
+      throw new Error("Session not loaded yet. Please wait a moment or sign in again.");
+    }
     await createOrganiserEvent(user.id, payload);
     router.push("/organiser");
   };

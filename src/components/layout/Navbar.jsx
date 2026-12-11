@@ -86,12 +86,20 @@ return (
             </button>
             </>
         ) : (
+            <div className="flex items-center gap-2">
             <Link
-            href="/auth"
-            className="rounded-xl bg-[#B55DD5] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#C6A0D4] hover:text-[#0A0A0C]"
+                href="/auth?mode=login"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[#C6A0D4]"
             >
-            Sign In / Verify
+                Log In
             </Link>
+            <Link
+                href="/auth?mode=signup"
+                className="rounded-xl bg-[#B55DD5] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#C6A0D4] hover:text-[#0A0A0C]"
+            >
+                Sign Up
+            </Link>
+            </div>
         )}
         </div>
 
@@ -158,13 +166,22 @@ return (
                 </button>
             </div>
             ) : (
-            <Link
-                href="/auth"
+            <div className="grid grid-cols-2 gap-2">
+                <Link
+                href="/auth?mode=login"
                 onClick={() => setMobileOpen(false)}
-                className="block rounded-xl bg-[#B55DD5] py-2 text-center text-xs font-semibold text-white"
-            >
-                Sign In / Verify
-            </Link>
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-2 text-center text-xs font-semibold"
+                >
+                Log In
+                </Link>
+                <Link
+                href="/auth?mode=signup"
+                onClick={() => setMobileOpen(false)}
+                className="rounded-xl bg-[#B55DD5] py-2 text-center text-xs font-semibold text-white"
+                >
+                Sign Up
+                </Link>
+            </div>
             )}
         </div>
         </div>

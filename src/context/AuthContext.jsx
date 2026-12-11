@@ -15,46 +15,98 @@ const [loading, setLoading] = useState(true);
 const loadRoleProfile = async (authUser) => {
     if (!authUser) {
     setProfile(null);
-    return;
+    return null;
     }
+
+    const email = (authUser.email || "").toLowerCase();
+    const isSiswa = email.endsWith("@siswa.um.edu.my");
+    const metaRole = VALID_ROLES.includes(authUser.user_metadata?.role)
+    ? authUser.user_metadata.role
+    : isSiswa
+    ? "student"
+    : "organiser";
 
     const { data, error } = await supabase
     .from("profiles")
     .select("id, full_name, role")
     .eq("id", authUser.id)
-    .single();
+    .maybeSingle();
 
     if (!error && data && VALID_ROLES.includes(data.role)) {
-    setProfile(data);
-    } else {
-    const metaRole = authUser.user_metadata?.role;
-    setProfile({
-        id: authUser.id,
-        full_name: authUser.user_metadata?.full_name || authUser.email?.split("@")[0] || "Student",
-        role: VALID_ROLES.includes(metaRole) ? metaRole : "student",
-    });
+    if (data.role === "student" && !isSiswa) {
+        await supabase.auth.signOut();
+        setProfile(null);
+        return null;
     }
+    setProfile(data);
+    return data;
+    }
+
+    const fallbackProfile = {
+    id: authUser.id,
+    full_name:
+        authUser.user_metadata?.full_name ||
+        authUser.user_metadata?.name ||
+        email.split("@")[0] ||
+        "User",
+    role: metaRole,
+    };
+
+    await supabase
+    .from("profiles")
+    .upsert(
+        {
+        ...fallbackProfile,
+        email,
+        },
+        { onConflict: "id" }
+    );
+
+    setProfile(fallbackProfile);
+    return fallbackProfile;
 };
 
 useEffect(() => {
     let active = true;
 
     const init = async () => {
-    const { data: { session } } = await supabase.auth.getSession();
+    const {
+        data: { session },
+    } = await supabase.auth.getSession();
     if (!active) return;
+
     const currentUser = session?.user ?? null;
-    setUser(currentUser);
-    await loadRoleProfile(currentUser);
-    if (active) setLoading(false);
+    if (!currentUser) {
+        setUser(null);
+        setProfile(null);
+        setLoading(false);
+        return;
+    }
+
+    const loaded = await loadRoleProfile(currentUser);
+    if (!active) return;
+    setUser(loaded ? currentUser : null);
+    setLoading(false);
     };
 
     init();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    const {
+    data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (_event, session) => {
     if (!active) return;
     const currentUser = session?.user ?? null;
-    setUser(currentUser);
-    await loadRoleProfile(currentUser);
+
+    if (!currentUser) {
+        setUser(null);
+        setProfile(null);
+        setLoading(false);
+        return;
+    }
+
+    const loaded = await loadRoleProfile(currentUser);
+    if (!active) return;
+    setUser(loaded ? currentUser : null);
     setLoading(false);
     });
 
@@ -64,7 +116,7 @@ useEffect(() => {
     };
 }, [supabase]);
 
-const role = !user ? "guest" : (profile?.role || "student");
+const role = !user ? "guest" : profile?.role || "student";
 
 const signOut = async () => {
     await supabase.auth.signOut();
@@ -73,7 +125,9 @@ const signOut = async () => {
 };
 
 return (
-    <AuthContext.Provider value={{ user, profile, role, loading, signOut, supabase }}>
+    <AuthContext.Provider
+    value={{ user, profile, role, loading, signOut, supabase }}
+    >
     {children}
     </AuthContext.Provider>
 );

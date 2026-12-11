@@ -9,6 +9,7 @@ import {
   getUserEventRegistration,
   registerForEvent,
 } from "@/services/registrationsService";
+import { useRegistrationClosed } from "@/lib/useRegistrationClosed";
 import StudentVerifyModal from "@/components/ui/StudentVerifyModal";
 
 function EventRegisterContent() {
@@ -18,6 +19,8 @@ function EventRegisterContent() {
   const { user, profile, role, loading: authLoading } = useAuth();
 
   const [event, setEvent] = useState(null);
+  const pastRegistrationDeadline = useRegistrationClosed(event?.registration_closes_at ?? event?.event_date);
+  const registrationClosed = !event?.event_date || pastRegistrationDeadline;
   const [existingReg, setExistingReg] = useState(null);
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(true);
@@ -57,6 +60,7 @@ function EventRegisterContent() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (registrationClosed) return;
 
     if (!user || role === "guest") {
       setVerifyModalOpen(true);
@@ -122,7 +126,7 @@ function EventRegisterContent() {
             : ""}
         </p>
 
-        {existingReg ? (
+        {existingReg && existingReg.status !== "cancelled" ? (
           <div className="mt-6 space-y-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-5">
             <p className="text-sm font-bold text-emerald-300">
               You are already registered for this event!
@@ -147,6 +151,8 @@ function EventRegisterContent() {
               )}
             </div>
           </div>
+        ) : registrationClosed ? (
+          <p className="mt-6 text-sm font-semibold">Registration closed</p>
         ) : !user || role === "guest" ? (
           <div className="mt-6 space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-5">
             <p className="text-sm font-semibold">SiswaMail Verification Required</p>

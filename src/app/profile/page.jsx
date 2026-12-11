@@ -5,6 +5,19 @@ import Link from "next/link";
 import RoleGuard from "@/components/layout/RoleGuard";
 import { useAuth } from "@/context/AuthContext";
 
+function EventUpdateNotice({ booking }) {
+  const updatedAt = booking.events?.details_changed_at;
+  if (booking.status === "cancelled" || !(Date.parse(updatedAt) > Date.parse(booking.created_at))) {
+    return null;
+  }
+
+  return (
+    <p className="mt-1 text-xs font-semibold text-[var(--text-secondary)]">
+      Event updated · {new Date(updatedAt).toLocaleDateString("en-MY")}
+    </p>
+  );
+}
+
 export default function ProfilePage() {
   const { user, profile, role, supabase, signOut } = useAuth();
   const [fullName, setFullName] = useState("");
@@ -48,7 +61,8 @@ export default function ProfilePage() {
               title,
               category,
               location,
-              event_date
+              event_date,
+              details_changed_at
             )
           `)
           .eq("user_id", user.id)
@@ -305,9 +319,11 @@ const [nowTimestamp, setNowTimestamp] = useState(null);
                         {ev?.category ? `${ev.category} · ` : ""}
                         {ev?.location || "FCSIT, Universiti Malaya"}
                         {ev?.event_date
-                          ? ` · ${new Date(ev.event_date).toLocaleDateString()}`
+                          ? ` · ${new Date(ev.event_date).toLocaleString("en-MY", { dateStyle: "medium", timeStyle: "short" })}`
                           : ""}
                       </p>
+
+                      <EventUpdateNotice booking={booking} />
 
                       {booking.notes && (
                         <p className="mt-1 text-xs text-[var(--text-secondary)]">
@@ -385,6 +401,7 @@ const [nowTimestamp, setNowTimestamp] = useState(null);
                           ? ` · ${new Date(ev.event_date).toLocaleDateString()}`
                           : ""}
                       </p>
+                      <EventUpdateNotice booking={booking} />
                     </div>
 
                     {booking.status !== "cancelled" && (

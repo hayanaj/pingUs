@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
+import NotificationBell from "@/components/layout/NotificationBell";
 
 function NavbarContent() {
 const pathname = usePathname();
@@ -15,7 +16,7 @@ const [mobileOpen, setMobileOpen] = useState(false);
 const navLinks = [
     { href: "/events", label: "Explore Events" },
     { href: "/teammates", label: "Teammate Finder" },
-    { href: "/after-event", label: "After-Event" },
+    { href: "/after-event", label: "Reviews" },
     ...(role === "organiser" || role === "admin"
     ? [{ href: "/organiser", label: "Organiser" }]
     : []),
@@ -53,6 +54,8 @@ return (
         ))}
         </nav>
 
+        <div className="flex items-center gap-2 md:gap-3">
+        {user && role !== "guest" && <NotificationBell key={user.id} userId={user.id} />}
         {/* Right Controls */}
         <div className="hidden items-center gap-3 md:flex">
         <button
@@ -121,6 +124,7 @@ return (
         >
             {mobileOpen ? "✕" : "☰"}
         </button>
+        </div>
         </div>
     </div>
 

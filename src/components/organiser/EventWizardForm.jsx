@@ -34,6 +34,7 @@ onSubmitEvent,
 }) {
 const [step, setStep] = useState(2);
 
+const editing = initialValues !== null;
 const initialParticipation =
     initialValues?.participation_type === "team" ||
     initialValues?.participationType === "team"
@@ -53,6 +54,7 @@ const [enableConnect, setEnableConnect] = useState(
 
 const [startDate, setStartDate] = useState(initialValues?.startDate || "");
 const [startTime, setStartTime] = useState(initialValues?.startTime || "09:00");
+const [registrationDeadline, setRegistrationDeadline] = useState(initialValues?.registrationDeadline || "");
 const [endDate, setEndDate] = useState(initialValues?.endDate || "");
 const [endTime, setEndTime] = useState(initialValues ? initialValues.endTime : "17:00");
 
@@ -137,6 +139,14 @@ const handleRemoveTicket = (idx) => {
     setTickets((prev) => prev.filter((_, i) => i !== idx));
 };
 
+const startsAt = Date.parse(`${startDate}T${startTime}`);
+const deadline = Date.parse(registrationDeadline);
+const deadlineError = !Number.isFinite(deadline)
+    ? "Choose a registration closing date and time."
+    : deadline > startsAt
+    ? "Registration must close at or before the event starts."
+    : "";
+
 const validateAndNext = () => {
     setStepError("");
 
@@ -147,6 +157,10 @@ const validateAndNext = () => {
     }
     if (!startDate) {
         setStepError("Please select a Start Date.");
+        return;
+    }
+    if (deadlineError) {
+        setStepError(deadlineError);
         return;
     }
     if (!resolvedLocation) {
@@ -168,10 +182,13 @@ const handleFinalSubmit = async () => {
     setSubmitting(true);
 
     try {
-    const startsAt = Date.parse(`${startDate}T${startTime}`);
     const endsAt = Date.parse(`${endDate || startDate}T${endTime}`);
     if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt) || endsAt <= startsAt) {
         throw new Error("Choose an end date and time after the event starts.");
+    }
+
+    if (deadlineError) {
+        throw new Error(deadlineError);
     }
 
     await onSubmitEvent({
@@ -181,6 +198,7 @@ const handleFinalSubmit = async () => {
         location: resolvedLocation,
         event_date: new Date(startsAt).toISOString(),
         ends_at: new Date(endsAt).toISOString(),
+        registration_closes_at: new Date(deadline).toISOString(),
         capacity: capacity ? Number(capacity) : 50,
         banner_url: (bannerUrl ?? "").trim() || null,
         status,
@@ -311,6 +329,7 @@ return (
                     <input
                         type="radio"
                         name="participationType"
+                        disabled={editing}
                         checked={participationType === opt.id}
                         onChange={() => setParticipationType(opt.id)}
                         className="accent-[#B55DD5]"
@@ -318,6 +337,11 @@ return (
                     <span>{opt.label}</span>
                     </label>
                 ))}
+                {editing && (
+                    <p className="text-xs text-[var(--text-muted)]">
+                    Participation type is locked after creation.
+                    </p>
+                )}
                 </div>
             </div>
             </section>
@@ -464,6 +488,26 @@ return (
                 </div>
             </div>
             </section>
+
+            <div className="grid items-center gap-2 sm:grid-cols-[180px_1fr]">
+                <label htmlFor="registration-deadline" className="text-xs font-semibold text-[var(--text-secondary)]">
+                    Registration closes <span className="text-[#E879F9]">*</span>
+                </label>
+                <div>
+                    <input
+                        id="registration-deadline"
+                        type="datetime-local"
+                        required
+                        max={startDate && startTime ? `${startDate}T${startTime}` : undefined}
+                        value={registrationDeadline}
+                        onChange={(e) => setRegistrationDeadline(e.target.value)}
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs"
+                    />
+                    <p className="mt-1 text-xs text-[var(--text-muted)]">
+                        Closes at or before the event starts. Uses your local time.
+                    </p>
+                </div>
+            </div>
 
             {/* Location */}
             <section className="space-y-4">

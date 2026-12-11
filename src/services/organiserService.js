@@ -46,6 +46,7 @@ export async function createOrganiserEvent(organiserId, payload = {}) {
         ? new Date(payload.event_date).toISOString()
         : null,
       ends_at: payload.ends_at,
+      registration_closes_at: payload.registration_closes_at,
       capacity:
         payload.capacity !== undefined && payload.capacity !== null && payload.capacity !== ""
           ? Number(payload.capacity)
@@ -64,26 +65,19 @@ export async function createOrganiserEvent(organiserId, payload = {}) {
 export async function updateOrganiserEvent(eventId, payload = {}) {
   const supabase = createClient();
 
-  if (!eventId) {
-    throw new Error("Missing event ID for update.");
-  }
+  if (!eventId) throw new Error("Missing event ID for update.");
 
   const updates = {
     title: cleanText(payload.title),
     description: cleanText(payload.description) || null,
     category: payload.category,
     location: cleanText(payload.location) || null,
-    event_date: payload.event_date
-      ? new Date(payload.event_date).toISOString()
-      : null,
+    event_date: payload.event_date,
     ends_at: payload.ends_at,
-    capacity:
-      payload.capacity !== undefined && payload.capacity !== null && payload.capacity !== ""
-        ? Number(payload.capacity)
-        : null,
+    registration_closes_at: payload.registration_closes_at,
+    capacity: payload.capacity,
     banner_url: cleanText(payload.banner_url) || null,
     status: payload.status || "published",
-    participation_type: normalizeParticipationType(payload),
   };
 
   const { data, error } = await supabase

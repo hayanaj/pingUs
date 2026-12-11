@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { getEventById, getEventExtras, isTeamEvent } from "@/services/eventsService";
+import { useRegistrationClosed } from "@/lib/useRegistrationClosed";
 import StudentVerifyModal from "@/components/ui/StudentVerifyModal";
 
 function EventDetailContent() {
@@ -18,6 +19,8 @@ const initialTab = searchParams.get("tab") || "overview";
 
 const [activeTab, setActiveTab] = useState(initialTab);
 const [event, setEvent] = useState(null);
+const pastRegistrationDeadline = useRegistrationClosed(event?.registration_closes_at ?? event?.event_date);
+const registrationClosed = !event?.event_date || pastRegistrationDeadline;
 const [extras, setExtras] = useState({
     teammatePosts: [],
     reviews: [],
@@ -193,11 +196,11 @@ return (
             ) : (
             <button
                 type="button"
-                disabled={seatsLeft === 0}
+                disabled={registrationClosed || seatsLeft === 0}
                 onClick={handleRegisterClick}
                 className="rounded-xl bg-[#B55DD5] px-6 py-2.5 text-xs font-semibold text-white transition hover:bg-[#C6A0D4] hover:text-[#0A0A0C] disabled:opacity-50"
             >
-                {seatsLeft === 0 ? "Event Full" : "Register Now"}
+                {registrationClosed ? "Registration closed" : seatsLeft === 0 ? "Event Full" : "Register Now"}
             </button>
             )}
 

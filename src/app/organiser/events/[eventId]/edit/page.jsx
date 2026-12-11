@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import RoleGuard from "@/components/layout/RoleGuard";
 import { useAuth } from "@/context/AuthContext";
-import { getEventById } from "@/services/eventsService";
+import { getEventById, isTeamEvent } from "@/services/eventsService";
 import { updateOrganiserEvent } from "@/services/organiserService";
 import EventWizardForm from "@/components/organiser/EventWizardForm";
 
@@ -43,6 +43,11 @@ function EditEventContent() {
           : "";
         const endTime = end ? `${pad(end.getHours())}:${pad(end.getMinutes())}` : "";
 
+        const close = ev.registration_closes_at ? new Date(ev.registration_closes_at) : null;
+        const registrationDeadline = close
+          ? `${close.getFullYear()}-${pad(close.getMonth() + 1)}-${pad(close.getDate())}T${pad(close.getHours())}:${pad(close.getMinutes())}`
+          : startDate ? `${startDate}T${startTime}` : "";
+
         setInitialValues({
           title: ev.title || "",
           category: ev.category || "Hackathon",
@@ -51,11 +56,12 @@ function EditEventContent() {
           startTime,
           endDate,
           endTime,
+          registrationDeadline,
           capacity: ev.capacity ? String(ev.capacity) : "100",
           banner_url: ev.banner_url || "",
           status: ev.status || "published",
           description: ev.description || "",
-          participation_type: ev.participation_type === "team" ? "team" : "individual",
+          participation_type: isTeamEvent(ev) ? "team" : "individual",
         });
       } catch (err) {
         if (active) setErrorMsg(err.message || "Could not load event.");

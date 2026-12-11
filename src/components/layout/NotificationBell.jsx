@@ -11,6 +11,34 @@ const updateDate = new Intl.DateTimeFormat("en-MY", {
   timeZone: "Asia/Kuala_Lumpur",
 });
 
+const eventFields = [
+  ["title", "Event name"],
+  ["location", "Venue"],
+  ["event_date", "Start", true],
+  ["ends_at", "End", true],
+  ["registration_closes_at", "Registration deadline", true],
+  ["category", "Category"],
+  ["status", "Status"],
+  ["capacity", "Capacity"],
+  ["description", "Description"],
+  ["banner_url", "Banner"],
+];
+
+function formatChangeValue(value, isDate) {
+  if (value == null || value === "") return "Unspecified";
+  return isDate ? updateDate.format(new Date(value)) : String(value);
+}
+
+function eventChangeLines(changes) {
+  return eventFields.flatMap(([field, label, isDate]) => {
+    const change = changes?.[field];
+    if (!change) return [];
+    if (!Object.hasOwn(change, "after")) return [`${label} updated`];
+
+    return [`${label}: ${formatChangeValue(change.before, isDate)} → ${formatChangeValue(change.after, isDate)}`];
+  });
+}
+
 function readSavedUpdates(key) {
   try {
     const saved = JSON.parse(window.localStorage.getItem(key));
@@ -42,22 +70,27 @@ export default function NotificationBell({ userId }) {
       if (loading) return;
       loading = true;
       try {
-        const { data, error } = await supabase
+        const getUpdates = (eventFields) => supabase
           .from("registrations")
-          .select("created_at, events!inner(id, title, details_changed_at)")
+          .select(`created_at, events!inner(${eventFields})`)
           .eq("user_id", userId)
           .neq("status", "cancelled")
           .not("events.details_changed_at", "is", null);
+
+        const fields = "id, title, details_changed_at";
+        let result = await getUpdates(`${fields}, details_changes`);
+        if (result.error?.code === "42703") result = await getUpdates(fields);
         if (!active) return;
-        if (error) throw error;
+        if (result.error) throw result.error;
         const latestByEvent = new Map();
-        for (const booking of data ?? []) {
+        for (const booking of result.data ?? []) {
           const event = booking.events;
           if (event && Date.parse(event.details_changed_at) > Date.parse(booking.created_at)) {
             latestByEvent.set(event.id, {
               id: event.id,
               title: event.title,
               changedAt: event.details_changed_at,
+              changeLines: eventChangeLines(event.details_changes),
             });
           }
         }
@@ -167,6 +200,13 @@ export default function NotificationBell({ userId }) {
                       )}
                       <span className="break-words">Event updated · {update.title}</span>
                     </span>
+                    {update.changeLines.length > 0 && (
+                      <span className="my-1 block space-y-1 text-xs text-[var(--text-secondary)]">
+                        {update.changeLines.map((line) => (
+                          <span key={line} className="block break-words">{line}</span>
+                        ))}
+                      </span>
+                    )}
                     <time className="text-xs text-[var(--text-muted)]" dateTime={update.changedAt}>
                       {updateDate.format(new Date(update.changedAt))}
                     </time>

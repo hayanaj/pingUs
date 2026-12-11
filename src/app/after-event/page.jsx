@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { getPublishedEvents } from "@/services/eventsService";
@@ -12,7 +12,7 @@ submitEventReview,
 } from "@/services/reviewsAndAdminService";
 import StudentVerifyModal from "@/components/ui/StudentVerifyModal";
 
-export default function AfterEventPage() {
+function AfterEventContent() {
 const { user, role } = useAuth();
 
 const [reviews, setReviews] = useState([]);
@@ -41,12 +41,12 @@ useEffect(() => {
         ]);
 
         if (!active) return;
-        setReviews(allReviews);
+        setReviews(allReviews || []);
 
-        let eventChoices = published;
+        let eventChoices = published || [];
         if (user?.id && role !== "guest") {
         const attended = await getUserAttendedEvents(user.id);
-        if (attended.length > 0) {
+        if (attended && attended.length > 0) {
             eventChoices = attended;
         }
         }
@@ -120,7 +120,7 @@ const handleDeleteOwnReview = async (reviewId) => {
 };
 
 return (
-    <main className="mx-auto max-w-5xl space-y-8 px-4 py-10">
+    <div className="mx-auto max-w-5xl space-y-8">
     {/* Header */}
     <div>
         <span className="text-xs font-semibold uppercase tracking-wider text-[#C6A0D4]">
@@ -269,8 +269,10 @@ return (
                         </Link>
                     )}
                     <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                        Reviewed by {rev.profiles?.full_name || "FCSIT Student"} ·{" "}
-                        {new Date(rev.created_at).toLocaleDateString("en-MY")}
+                        Reviewed by {rev.profiles?.full_name || "FCSIT Student"}
+                        {rev.created_at
+                        ? ` · ${new Date(rev.created_at).toLocaleDateString("en-MY")}`
+                        : ""}
                     </p>
                     </div>
 
@@ -311,6 +313,22 @@ return (
         onClose={() => setVerifyModalOpen(false)}
         actionLabel="submit a post-event review"
     />
+    </div>
+);
+}
+
+export default function AfterEventPage() {
+return (
+    <main className="px-4 py-10">
+    <Suspense
+        fallback={
+        <div className="mx-auto max-w-5xl space-y-4">
+            <div className="h-64 animate-pulse rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
+        </div>
+        }
+    >
+        <AfterEventContent />
+    </Suspense>
     </main>
 );
 }
